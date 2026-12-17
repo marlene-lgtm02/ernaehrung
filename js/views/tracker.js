@@ -69,6 +69,7 @@ export async function renderTracker() {
       ${phase ? `<div class="num" style="font-size:24px">${esc(phase.name)}</div>
         <div class="small muted">Tag ${phase.cycleDay} von etwa ${phase.length}${phase.late ? ' · Periode überfällig' : phase.nextIn > 0 ? ` · nächste Periode in etwa ${phase.nextIn} Tagen` : ''}</div>`
         : '<p class="small muted" style="margin:0">Trag den ersten Tag deiner Periode ein, dann berechnet die App die Phase.</p>'}
+      <p class="tiny muted" style="margin:0">Wird automatisch aus Apple Health übernommen. Von Hand eingetragene Tage der letzten 14 Tage überschreibt Health beim nächsten Abgleich.</p>
       <button class="btn ${isPeriod ? '' : 'ghost'} full" id="period" aria-pressed="${isPeriod}">${isPeriod ? 'Periode an diesem Tag (antippen zum Entfernen)' : 'Periode an diesem Tag eintragen'}</button>
     </div>
 
