@@ -1,6 +1,7 @@
 // Ernährung – Sync aus Apple Health (Scriptable)
 // Wird von einem Kurzbefehl aufgerufen, der Schritte und aktive Kalorien aus Health liest.
-// Erwartet als Eingabe ein Wörterbuch: { "steps": Zahl, "activeKcal": Zahl, "date": "JJJJ-MM-TT" (optional) }
+// Eingabe am einfachsten als Text "Schritte;Kalorien", z. B. "5432;310".
+// Ein Wörterbuch { "steps": …, "activeKcal": … } geht auch.
 // Nutzt dieselbe Anmeldung wie das Widget (Schlüssel im iOS-Schlüsselbund).
 
 const SUPABASE_URL = "https://hriwlvlpbiykondbcufw.supabase.co"
@@ -51,8 +52,19 @@ const num = v => {
   return Number.isFinite(n) ? n : 0
 }
 
-let input = args.shortcutParameter || {}
-if (typeof input === "string") { try { input = JSON.parse(input) } catch (e) { input = {} } }
+// Eingabe lesen: Text "5432;310" oder Wörterbuch
+function readInput() {
+  let p = args.shortcutParameter
+  if (p == null && args.plainTexts && args.plainTexts.length) p = args.plainTexts.join(";")
+  if (p && typeof p === "object" && !Array.isArray(p)) return { steps: p.steps, activeKcal: p.activeKcal, date: p.date }
+  if (Array.isArray(p)) p = p.join(";")
+  const text = String(p ?? "").trim()
+  if (text.startsWith("{")) { try { return readJSON(JSON.parse(text)) } catch (e) {} }
+  const parts = text.split(/[;|\n]+/).map(x => x.trim()).filter(Boolean)
+  return { steps: parts[0], activeKcal: parts[1] }
+}
+function readJSON(o) { return { steps: o.steps, activeKcal: o.activeKcal, date: o.date } }
+const input = readInput()
 
 const s = await session()
 const row = {
