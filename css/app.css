@@ -104,3 +104,6 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--protein); o
 [hidden] { display: none !important; }
 .macro .num { white-space: nowrap; font-size: 22px; }
 .macro { min-width: 0; }
+.fields2 > label, .fields2 > * { min-width: 0; }
+input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; display: block; text-align: left; }
+input[type=date]::-webkit-date-and-time-value { text-align: left; }

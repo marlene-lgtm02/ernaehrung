@@ -67,8 +67,14 @@ export async function getFood(id) {
   return q(db.from('foods').select('*').eq('id', id).single());
 }
 // Speichert ein Lebensmittel; bei bekanntem Barcode wird das vorhandene genommen.
-export async function ensureFood(food) {
-  if (food.id) return food;
+export async function ensureFood(input) {
+  if (input.id) return input;
+  const { _tags, ...food } = input;
+  // Grundlebensmittel nur einmal speichern
+  if (_tags !== undefined) {
+    const rows = await q(db.from('foods').select('*').eq('name', food.name).eq('brand', food.brand).limit(1));
+    if (rows[0]) return rows[0];
+  }
   if (food.barcode) {
     const existing = await foodByBarcode(food.barcode);
     if (existing) return existing;

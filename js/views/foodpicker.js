@@ -2,6 +2,7 @@
 import { esc, fmt, fmt0, errMsg, dot, parseNum, NICKEL } from '../ui.js';
 import { searchOwnFoods, foodUsage, foodByBarcode, ensureFood } from '../store.js';
 import * as off from '../off.js';
+import { searchBasics } from '../basics.js';
 
 let reader = null;
 let controls = null;
@@ -14,7 +15,7 @@ export function stopScanner() {
 function foodRow(f, i) {
   return `<button class="list-item" data-i="${i}">
     <span class="name" style="display:flex;gap:8px;align-items:center">${dot(f.nickel)}<span><span style="font-weight:600">${esc(f.name)}</span>${f.brand ? `<br><span class="muted small">${esc(f.brand)}</span>` : ''}</span></span>
-    <span class="small muted" style="text-align:right;white-space:nowrap"><span class="num" style="color:var(--ink)">${fmt0(f.kcal)}</span> kcal<br>pro 100 g</span>
+    <span class="small muted" style="text-align:right;white-space:nowrap"><span class="num" style="color:var(--ink)">${fmt0(f.kcal)}</span> kcal<br>${/wasser|kaffee|tee|milch|drink|espresso/i.test(f.name) ? 'pro 100 ml' : 'pro 100 g'}</span>
   </button>`;
 }
 
@@ -51,14 +52,18 @@ export async function mountSearch(el, onPick) {
     try { own = await searchOwnFoods(term); } catch (e) { /* weiter mit Datenbank */ }
     // Schon genutzte Lebensmittel zuerst, die häufigsten ganz oben
     own.sort((a, b) => (usage.count.get(b.id) || 0) - (usage.count.get(a.id) || 0));
+    const ownNames = new Set(own.map((f) => f.name + '|' + (f.brand || '')));
+    const basics = searchBasics(term).filter((b) => !ownNames.has(b.name + '|' + b.brand));
     const render = (offList, offMsg) => {
       const known = new Set(own.map((f) => f.barcode).filter(Boolean));
       const fresh = (offList || []).filter((f) => !known.has(f.barcode));
-      const all = [...own, ...fresh];
+      const all = [...own, ...basics, ...fresh];
+      const n0 = own.length, n1 = n0 + basics.length;
       res.innerHTML = `
         ${own.length ? `<h2 style="margin-top:12px">Deine Lebensmittel (schon genutzt zuerst)</h2>${own.map((f, i) => foodRow(f, i)).join('')}` : ''}
-        <h2 style="margin-top:16px">Datenbank</h2>
-        ${offMsg ? `<p class="empty">${esc(offMsg)}</p>` : fresh.length ? fresh.map((f, i) => foodRow(f, own.length + i)).join('') : '<p class="empty">Nichts gefunden. Du kannst es unter „Neu“ selbst anlegen.</p>'}`;
+        ${basics.length ? `<h2 style="margin-top:16px">Grundlebensmittel</h2>${basics.map((f, i) => foodRow(f, n0 + i)).join('')}` : ''}
+        <h2 style="margin-top:16px">Produkte</h2>
+        ${offMsg ? `<p class="empty">${esc(offMsg)}</p>` : fresh.length ? fresh.map((f, i) => foodRow(f, n1 + i)).join('') : '<p class="empty">Nichts gefunden. Du kannst es unter „Neu“ selbst anlegen.</p>'}`;
       bindRows(res, all, onPick);
     };
     render(null, 'Suche in der Lebensmittel-Datenbank …');

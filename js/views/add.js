@@ -51,7 +51,7 @@ function pickFood(food) {
     <div class="stack">
       <div><div class="num" style="font-size:22px">${esc(food.name)}</div>${food.brand ? `<div class="muted small">${esc(food.brand)}</div>` : ''}
       <div class="muted tiny" style="margin-top:4px">${per100Line(food)}</div></div>
-      <label>Menge in Gramm<input id="grams" inputmode="decimal" value="${food.lastGrams || 100}" autofocus></label>
+      <label>Menge in Gramm (bei Getränken ml)<input id="grams" inputmode="decimal" value="${food.lastGrams || 100}" autofocus></label>
       <div class="calc-box" id="calc"></div>
       <label>Mahlzeit<select id="meal">${MEALS.map((m) => `<option value="${m.id}" ${m.id === ctx.meal ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
       <label>Nickel-Ampel<select id="nickel"><option value="">Unbekannt</option>${Object.entries(NICKEL).map(([k, l]) => `<option value="${k}" ${food.nickel === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
