@@ -88,7 +88,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--protein); o
 .tab.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .list-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--soft); width: 100%; background: none; border-left: none; border-right: none; border-bottom: none; color: inherit; font: inherit; text-align: left; cursor: pointer; min-height: 52px; }
 .list-item:first-child { border-top: none; }
-.nav { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 6px 8px calc(10px + env(safe-area-inset-bottom)); z-index: 5; }
+.nav { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 6px 4px calc(10px + env(safe-area-inset-bottom)); z-index: 5; }
 .nav a { text-align: center; padding: 14px 0; font-size: 13px; font-weight: 600; color: var(--muted); text-decoration: none; }
 .nav a.on { color: var(--ink); }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(96px + env(safe-area-inset-bottom)); background: var(--ink); color: var(--bg); padding: 12px 18px; border-radius: 14px; font-size: 14px; z-index: 10; max-width: 90vw; }

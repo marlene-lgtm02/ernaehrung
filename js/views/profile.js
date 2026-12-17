@@ -39,7 +39,7 @@ export async function renderProfile() {
         <h2>Ziel</h2>
         <div class="fields2">
           <label>Phase<select name="phase">${opt('abnehmen', p.phase, 'Abnehmen')}${opt('halten', p.phase, 'Gewicht halten')}</select></label>
-          <label>Abnahme pro Woche<select name="loss_per_week_kg">${[0.25, 0.5, 0.75, 1].map((v) => opt(v, p.loss_per_week_kg, fmt(v) + ' kg')).join('')}</select></label>
+          <label>Abnahme pro Woche (kg)<input type="text" inputmode="decimal" name="loss_per_week_kg" value="${esc(p.loss_per_week_kg != null ? fmt(p.loss_per_week_kg) : '0,5')}"></label>
           <label>Eiweiß (g pro kg)<input type="text" inputmode="decimal" step="0.1" min="0.8" max="3" name="protein_g_per_kg" value="${esc(p.protein_g_per_kg ?? 1.8)}"></label>
           <label>Ballaststoffe (g)<input type="text" inputmode="numeric" name="fiber_goal_g" value="${esc(p.fiber_goal_g ?? 30)}"></label>
           <label>Schrittziel<input type="text" inputmode="numeric" step="500" name="step_goal" value="${esc(p.step_goal ?? 8000)}"></label>

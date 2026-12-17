@@ -127,3 +127,32 @@ export async function saveRecipe({ id, name, cooked_weight_g, note }, ingredient
 export async function deleteRecipe(id) {
   return q(db.from('recipes').delete().eq('id', id));
 }
+
+// Tracker
+export async function dailyLog(day) {
+  return q(db.from('daily_logs').select('*').eq('day', day).maybeSingle());
+}
+export async function saveDailyLog(day, values) {
+  const user_id = await userId();
+  return q(db.from('daily_logs').upsert({ user_id, day, ...values, updated_at: new Date().toISOString() }, { onConflict: 'user_id,day' }));
+}
+export async function skinEntries(day) {
+  return q(db.from('skin_entries').select('*').eq('day', day).order('created_at'));
+}
+export async function addSkinEntry(entry) {
+  return q(db.from('skin_entries').insert(entry));
+}
+export async function deleteSkinEntry(id) {
+  return q(db.from('skin_entries').delete().eq('id', id));
+}
+export async function periodDays() {
+  const rows = await q(db.from('period_days').select('day').order('day', { ascending: false }).limit(400));
+  return rows.map((r) => r.day);
+}
+export async function setPeriodDay(day, on) {
+  if (on) {
+    const user_id = await userId();
+    return q(db.from('period_days').upsert({ user_id, day }, { onConflict: 'user_id,day' }));
+  }
+  return q(db.from('period_days').delete().eq('day', day));
+}

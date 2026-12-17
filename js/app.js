@@ -7,6 +7,7 @@ import { renderAdd } from './views/add.js';
 import { renderRecipes, renderRecipeEdit } from './views/recipes.js';
 import { renderHistory } from './views/history.js';
 import { renderProfile } from './views/profile.js';
+import { renderTracker } from './views/tracker.js';
 import { getProfile } from './store.js';
 import { stopScanner } from './views/foodpicker.js';
 
@@ -16,6 +17,7 @@ const routes = {
   rezepte: renderRecipes,
   rezept: renderRecipeEdit,
   verlauf: renderHistory,
+  tracker: renderTracker,
   profil: renderProfile
 };
 
