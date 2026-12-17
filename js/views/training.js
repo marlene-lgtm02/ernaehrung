@@ -1,0 +1,283 @@
+// Training: Einheiten, Sätze, Pläne und Statistiken je Übung
+import { app, esc, fmt, fmt0, toast, errMsg, params, isoDay, longDate, parseNum } from '../ui.js';
+import {
+  exercises, addExercise, updateExercise, plans, savePlan, deletePlan, workouts, createWorkout, getWorkout,
+  updateWorkout, deleteWorkout, setsForWorkout, allSets, addSet, updateSet, deleteSet
+} from '../store.js';
+
+const oneRM = (w, r) => (w && r ? w * (1 + r / 30) : 0);
+const missingTables = (e) => /exercises|workouts|workout_sets|plans|schema cache|does not exist/i.test(e?.message || '');
+const missingMsg = '<div class="head"><h1>Training</h1></div><div class="card"><p>Für das Training fehlen noch die Tabellen in der Datenbank. Bitte die Datei <b>05_training.sql</b> einmal im Supabase SQL Editor ausführen.</p></div>';
+
+function setsLine(sets) {
+  if (!sets.length) return '';
+  const same = sets.every((s) => s.reps === sets[0].reps && Number(s.weight_kg) === Number(sets[0].weight_kg));
+  if (same) return `${sets.length} × ${sets[0].reps ?? '–'} · ${fmt(sets[0].weight_kg)} kg`;
+  return sets.map((s) => `${s.reps ?? '–'}×${fmt(s.weight_kg)}`).join(', ') + ' kg';
+}
+
+// ---------- Übersicht ----------
+export async function renderTraining() {
+  let ws, exs, ps, sets;
+  try { [ws, exs, ps, sets] = await Promise.all([workouts(), exercises(), plans(), allSets()]); }
+  catch (e) { if (missingTables(e)) { app().innerHTML = missingMsg; return; } throw e; }
+
+  const today = isoDay();
+  const weekAgo = isoDay(new Date(Date.now() - 6 * 86400000));
+  const monthAgo = isoDay(new Date(Date.now() - 29 * 86400000));
+  const daysSet = (from) => new Set(ws.filter((w) => w.day >= from).map((w) => w.day)).size;
+  const best = {};
+  for (const s of sets) {
+    const w = Number(s.weight_kg) || 0;
+    if (!best[s.exercise_id] || w > best[s.exercise_id]) best[s.exercise_id] = w;
+  }
+  const byWorkout = {};
+  for (const s of sets) (byWorkout[s.workout_id] ||= []).push(s);
+
+  app().innerHTML = `
+    <div class="head"><div><div class="muted small">Gym</div><h1>Training</h1></div></div>
+    <div class="grid2">
+      <div class="card"><div class="tiny muted" style="font-weight:600">Letzte 7 Tage</div><div class="num" style="font-size:28px">${daysSet(weekAgo)}</div><div class="small muted">Trainingstage</div></div>
+      <div class="card"><div class="tiny muted" style="font-weight:600">Letzte 30 Tage</div><div class="num" style="font-size:28px">${daysSet(monthAgo)}</div><div class="small muted">Trainingstage</div></div>
+    </div>
+    <div class="card stack">
+      <h2 style="margin:0">Training starten</h2>
+      ${ps.map((p) => `<button class="btn quiet full" data-start="${p.id}">${esc(p.name)}</button>`).join('')}
+      <button class="btn full" data-start="">Freies Training</button>
+    </div>
+    <div class="card"><h2>Letzte Einheiten</h2>
+      ${ws.length ? ws.slice(0, 15).map((w) => {
+        const s = byWorkout[w.id] || [];
+        const n = new Set(s.map((x) => x.exercise_id)).size;
+        const vol = s.reduce((a, x) => a + (Number(x.weight_kg) || 0) * (x.reps || 0), 0);
+        return `<a class="list-item" style="text-decoration:none" href="#/workout?id=${w.id}"><span><span style="font-weight:600">${esc(longDate(w.day))}</span><br><span class="small muted">${esc(w.plans?.name || 'Freies Training')} · ${n} Übungen</span></span><span class="small muted" style="text-align:right"><span class="num" style="color:var(--ink)">${fmt0(vol)}</span> kg<br>bewegt</span></a>`;
+      }).join('') : '<p class="empty">Noch kein Training eingetragen.</p>'}
+    </div>
+    <div class="card"><h2>Übungen</h2>
+      ${exs.length ? exs.map((x) => `<a class="list-item" style="text-decoration:none" href="#/uebung?id=${x.id}"><span style="font-weight:600">${esc(x.name)}</span><span class="small muted">${best[x.id] ? 'max ' + fmt(best[x.id]) + ' kg' : ''}</span></a>`).join('') : '<p class="empty">Übungen entstehen beim ersten Training oder in einem Plan.</p>'}
+    </div>
+    <div class="card"><h2>Trainingspläne</h2>
+      ${ps.map((p) => `<a class="list-item" style="text-decoration:none" href="#/plan?id=${p.id}"><span style="font-weight:600">${esc(p.name)}</span><span class="small muted">${p.exerciseIds.length} Übungen</span></a>`).join('')}
+      <a class="btn quiet full" href="#/plan" style="margin-top:10px">Neuen Plan anlegen</a>
+    </div>`;
+
+  app().querySelectorAll('[data-start]').forEach((b) => {
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const w = await createWorkout({ day: today, plan_id: b.dataset.start || null });
+        location.hash = `#/workout?id=${w.id}`;
+      } catch (e) { toast(errMsg(e)); b.disabled = false; }
+    };
+  });
+}
+
+// Auswahl einer Übung: vorhandene antippen oder neuen Namen eingeben
+function exercisePicker(el, exs, exclude, onPick) {
+  const list = exs.filter((x) => !exclude.includes(x.id));
+  el.innerHTML = `
+    <div class="card stack">
+      <div class="row"><h2 style="margin:0">Übung hinzufügen</h2><button class="btn quiet" id="pkClose">Schließen</button></div>
+      <form class="row" id="pkNew" style="gap:8px"><input id="pkName" placeholder="Neues Gerät, z. B. Beinpresse"><button class="btn">Neu</button></form>
+      <div>${list.map((x, i) => `<button class="list-item" data-pk="${i}"><span style="font-weight:600">${esc(x.name)}</span><span class="small muted">wählen</span></button>`).join('')}</div>
+    </div>`;
+  el.scrollIntoView({ behavior: 'smooth' });
+  el.querySelector('#pkClose').onclick = () => { el.innerHTML = ''; };
+  el.querySelectorAll('[data-pk]').forEach((b) => { b.onclick = () => onPick(list[Number(b.dataset.pk)]); });
+  el.querySelector('#pkNew').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const name = el.querySelector('#pkName').value.trim();
+    if (!name) return;
+    const same = exs.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    try { onPick(same || await addExercise(name)); } catch (e) { toast(errMsg(e)); }
+  };
+}
+
+// ---------- Eine Einheit ----------
+let wState = null;
+
+export async function renderWorkout() {
+  const id = params().id;
+  let w, sets, exs, ps, history;
+  try { [w, sets, exs, ps, history] = await Promise.all([getWorkout(id), setsForWorkout(id), exercises(), plans(), allSets()]); }
+  catch (e) { if (missingTables(e)) { app().innerHTML = missingMsg; return; } throw e; }
+  const plan = ps.find((p) => p.id === w.plan_id);
+  const order = [...(plan?.exerciseIds || [])];
+  for (const s of sets) if (!order.includes(s.exercise_id)) order.push(s.exercise_id);
+  if (wState?.id === id) for (const x of wState.extra) if (!order.includes(x)) order.push(x);
+  wState = { id, extra: wState?.id === id ? wState.extra : [] };
+  drawWorkout(w, sets, exs, order, history);
+}
+
+function lastTime(history, exerciseId, workoutId, day) {
+  const prev = history.filter((s) => s.exercise_id === exerciseId && s.workout_id !== workoutId && (s.workouts?.day || '') <= day)
+    .sort((a, b) => (a.workouts?.day || '').localeCompare(b.workouts?.day || ''));
+  if (!prev.length) return null;
+  const lastW = prev[prev.length - 1].workout_id;
+  return prev.filter((s) => s.workout_id === lastW);
+}
+
+function drawWorkout(w, sets, exs, order, history) {
+  const name = (id) => exs.find((x) => x.id === id)?.name || 'Übung';
+  app().innerHTML = `
+    <div class="head"><div><div class="muted small">${esc(w.plans?.name || 'Freies Training')}</div><h1>Training</h1></div><a class="btn quiet" href="#/training">Fertig</a></div>
+    <div class="card"><label>Datum<input type="date" id="wDay" value="${esc(w.day)}"></label></div>
+    ${order.map((exId) => {
+      const own = sets.filter((s) => s.exercise_id === exId);
+      const last = lastTime(history, exId, w.id, w.day);
+      return `<div class="card stack" data-ex="${exId}">
+        <div class="row"><a href="#/uebung?id=${exId}" style="font-weight:600;font-size:17px;text-decoration:none">${esc(name(exId))}</a></div>
+        ${last ? `<div class="small muted" style="margin-top:-6px">Letztes Mal: ${esc(setsLine(last))}</div>` : ''}
+        ${own.map((s, i) => `<div class="row" style="gap:8px">
+          <span class="small muted" style="width:44px">Satz ${i + 1}</span>
+          <label style="flex:1;font-weight:500;font-size:12px;gap:2px">Wdh.<input data-set="${s.id}" data-f="reps" inputmode="numeric" value="${s.reps ?? ''}" style="min-height:44px;padding:8px"></label>
+          <label style="flex:1;font-weight:500;font-size:12px;gap:2px">kg<input data-set="${s.id}" data-f="weight_kg" inputmode="decimal" value="${s.weight_kg != null ? fmt(s.weight_kg) : ''}" style="min-height:44px;padding:8px"></label>
+          <button class="iconbtn" data-delset="${s.id}" aria-label="Satz ${i + 1} löschen" style="background:var(--soft);align-self:flex-end">×</button>
+        </div>`).join('')}
+        <button class="btn quiet full" data-addset="${exId}">Satz hinzufügen</button>
+      </div>`;
+    }).join('')}
+    <button class="btn ghost full" id="addEx" style="margin-top:12px">Übung hinzufügen</button>
+    <div id="picker"></div>
+    <div class="card"><label>Notiz<textarea id="wNote" rows="2" placeholder="z. B. wenig geschlafen, Rücken gut">${esc(w.note || '')}</textarea></label></div>
+    <button class="btn danger full" id="wDel" style="margin-top:12px">Einheit löschen</button>`;
+
+  const reload = () => renderWorkout();
+  document.getElementById('wDay').onchange = async (ev) => { try { await updateWorkout(w.id, { day: ev.target.value }); } catch (e) { toast(errMsg(e)); } };
+  document.getElementById('wNote').onchange = async (ev) => { try { await updateWorkout(w.id, { note: ev.target.value || null }); toast('Gespeichert'); } catch (e) { toast(errMsg(e)); } };
+  app().querySelectorAll('[data-set]').forEach((inp) => {
+    inp.onchange = async () => {
+      const v = parseNum(inp.value);
+      const values = { [inp.dataset.f]: inp.dataset.f === 'reps' ? (v == null ? null : Math.round(v)) : v };
+      try { await updateSet(inp.dataset.set, values); const s = sets.find((x) => x.id === inp.dataset.set); Object.assign(s, values); } catch (e) { toast(errMsg(e)); }
+    };
+  });
+  app().querySelectorAll('[data-delset]').forEach((b) => { b.onclick = async () => { try { await deleteSet(b.dataset.delset); reload(); } catch (e) { toast(errMsg(e)); } }; });
+  app().querySelectorAll('[data-addset]').forEach((b) => {
+    b.onclick = async () => {
+      const exId = b.dataset.addset;
+      const own = sets.filter((s) => s.exercise_id === exId);
+      const last = lastTime(history, exId, w.id, w.day) || [];
+      const tmpl = own[own.length - 1] || last[own.length] || last[last.length - 1] || {};
+      try {
+        await addSet({ workout_id: w.id, exercise_id: exId, position: own.length, reps: tmpl.reps ?? null, weight_kg: tmpl.weight_kg ?? null });
+        reload();
+      } catch (e) { toast(errMsg(e)); }
+    };
+  });
+  document.getElementById('addEx').onclick = () => {
+    exercisePicker(document.getElementById('picker'), exs, order, (x) => { wState.extra.push(x.id); reload(); });
+  };
+  document.getElementById('wDel').onclick = async () => {
+    if (!confirm('Diese Trainingseinheit mit allen Sätzen löschen?')) return;
+    try { await deleteWorkout(w.id); location.hash = '#/training'; } catch (e) { toast(errMsg(e)); }
+  };
+}
+
+// ---------- Statistik je Übung ----------
+function lineChart(points, label) {
+  if (points.length < 2) return '<p class="empty">Ab zwei Einheiten erscheint hier der Verlauf.</p>';
+  const W = 340, H = 170, P = 28;
+  const vs = points.map((p) => p.v);
+  const min = Math.floor(Math.min(...vs) - 1), max = Math.ceil(Math.max(...vs) + 1);
+  const t0 = new Date(points[0].day).getTime(), t1 = new Date(points[points.length - 1].day).getTime();
+  const x = (d) => P + (new Date(d).getTime() - t0) / Math.max(1, t1 - t0) * (W - P - 8);
+  const y = (v) => 8 + (max - v) / Math.max(1, max - min) * (H - 30);
+  const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.day).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">
+    <text x="0" y="${y(max) + 4}" font-size="10" fill="var(--muted)">${max}</text>
+    <text x="0" y="${y(min) + 4}" font-size="10" fill="var(--muted)">${min}</text>
+    <path d="${path}" fill="none" stroke="var(--ink)" stroke-width="2.5" stroke-linejoin="round"></path>
+    ${points.map((p) => `<circle cx="${x(p.day).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="3" fill="var(--protein)"></circle>`).join('')}
+  </svg>`;
+}
+
+export async function renderExercise() {
+  const id = params().id;
+  let exs, sets;
+  try { [exs, sets] = await Promise.all([exercises(), allSets()]); }
+  catch (e) { if (missingTables(e)) { app().innerHTML = missingMsg; return; } throw e; }
+  const ex = exs.find((x) => x.id === id);
+  if (!ex) { location.hash = '#/training'; return; }
+  const mine = sets.filter((s) => s.exercise_id === id && s.weight_kg != null);
+  const byDay = {};
+  for (const s of mine) (byDay[s.workouts?.day || ''] ||= []).push(s);
+  const days = Object.keys(byDay).sort();
+  const maxPts = days.map((d) => ({ day: d, v: Math.max(...byDay[d].map((s) => Number(s.weight_kg) || 0)) }));
+  const best = mine.reduce((a, s) => Math.max(a, Number(s.weight_kg) || 0), 0);
+  const bestRM = mine.reduce((a, s) => Math.max(a, oneRM(Number(s.weight_kg), s.reps)), 0);
+  const first = maxPts[0]?.v, lastV = maxPts[maxPts.length - 1]?.v;
+
+  app().innerHTML = `
+    <div class="head"><div><div class="muted small">Übung</div><h1>${esc(ex.name)}</h1></div><a class="btn quiet" href="#/training">Zurück</a></div>
+    <div class="grid2">
+      <div class="card"><div class="tiny muted" style="font-weight:600">Höchstgewicht</div><div class="num" style="font-size:28px">${best ? fmt(best) : '–'}<span style="font-size:14px"> kg</span></div></div>
+      <div class="card"><div class="tiny muted" style="font-weight:600">Geschätztes 1RM</div><div class="num" style="font-size:28px">${bestRM ? fmt(Math.round(bestRM * 2) / 2) : '–'}<span style="font-size:14px"> kg</span></div></div>
+    </div>
+    <div class="card"><h2>Höchstes Gewicht je Einheit</h2>${lineChart(maxPts, 'Verlauf Höchstgewicht')}
+      ${first != null && lastV != null && days.length > 1 ? `<p class="small" style="margin:8px 0 0;color:var(--protein);font-weight:600">${lastV - first >= 0 ? '+' : ''}${fmt(lastV - first)} kg seit ${esc(longDate(days[0]))}</p>` : ''}
+      <p class="muted tiny" style="margin:6px 0 0">1RM = geschätztes Gewicht für eine einzige Wiederholung (Formel nach Epley).</p></div>
+    <div class="card"><h2>Einheiten</h2>
+      ${days.length ? [...days].reverse().map((d) => `<div class="row" style="padding:8px 0;border-top:1px solid var(--soft)"><span class="small">${esc(longDate(d))}</span><span class="small" style="text-align:right">${esc(setsLine(byDay[d]))}</span></div>`).join('') : '<p class="empty">Noch keine Sätze eingetragen.</p>'}
+    </div>
+    <form class="card stack" id="exForm">
+      <label>Name<input id="exName" value="${esc(ex.name)}"></label>
+      <label>Notiz (z. B. Sitzeinstellung)<input id="exNote" value="${esc(ex.note || '')}"></label>
+      <button class="btn full">Speichern</button>
+    </form>`;
+  document.getElementById('exForm').onsubmit = async (ev) => {
+    ev.preventDefault();
+    try { await updateExercise(id, { name: document.getElementById('exName').value.trim() || ex.name, note: document.getElementById('exNote').value || null }); toast('Gespeichert'); renderExercise(); }
+    catch (e) { toast(errMsg(e)); }
+  };
+}
+
+// ---------- Plan bearbeiten ----------
+let pState = null;
+
+export async function renderPlan() {
+  const id = params().id;
+  let exs, ps;
+  try { [exs, ps] = await Promise.all([exercises(), plans()]); }
+  catch (e) { if (missingTables(e)) { app().innerHTML = missingMsg; return; } throw e; }
+  const plan = ps.find((p) => p.id === id);
+  if (!pState || pState.key !== (id || 'neu')) pState = { key: id || 'neu', id: plan?.id || null, name: plan?.name || '', ids: [...(plan?.exerciseIds || [])] };
+  drawPlan(exs);
+}
+
+function drawPlan(exs) {
+  const name = (id) => exs.find((x) => x.id === id)?.name || 'Übung';
+  app().innerHTML = `
+    <div class="head"><div><div class="muted small">${pState.id ? 'Plan bearbeiten' : 'Neuer Plan'}</div><h1>Plan</h1></div><a class="btn quiet" href="#/training" id="pCancel">Abbrechen</a></div>
+    <div class="card"><label>Name<input id="pName" value="${esc(pState.name)}" placeholder="z. B. Tag A, Oberkörper"></label></div>
+    <div class="card"><h2>Übungen in dieser Reihenfolge</h2>
+      ${pState.ids.length ? pState.ids.map((id, i) => `<div class="row" style="padding:6px 0;border-top:${i ? '1px solid var(--soft)' : 'none'}">
+        <span style="font-weight:600;flex:1">${esc(name(id))}</span>
+        <button class="iconbtn" data-up="${i}" aria-label="Nach oben" style="background:var(--soft)" ${i ? '' : 'disabled'}>↑</button>
+        <button class="iconbtn" data-rm="${i}" aria-label="Entfernen" style="background:var(--soft)">×</button>
+      </div>`).join('') : '<p class="empty">Noch keine Übungen.</p>'}
+      <button class="btn quiet full" id="pAdd" style="margin-top:10px">Übung hinzufügen</button>
+    </div>
+    <div id="picker"></div>
+    <button class="btn full" id="pSave" style="margin-top:12px">Plan speichern</button>
+    ${pState.id ? '<button class="btn danger full" id="pDel" style="margin-top:12px">Plan löschen</button>' : ''}`;
+  const keep = () => { pState.name = document.getElementById('pName').value; };
+  app().querySelectorAll('[data-up]').forEach((b) => { b.onclick = () => { keep(); const i = Number(b.dataset.up); [pState.ids[i - 1], pState.ids[i]] = [pState.ids[i], pState.ids[i - 1]]; drawPlan(exs); }; });
+  app().querySelectorAll('[data-rm]').forEach((b) => { b.onclick = () => { keep(); pState.ids.splice(Number(b.dataset.rm), 1); drawPlan(exs); }; });
+  document.getElementById('pAdd').onclick = () => {
+    keep();
+    exercisePicker(document.getElementById('picker'), exs, pState.ids, (x) => { if (!exs.find((e) => e.id === x.id)) exs.push(x); pState.ids.push(x.id); drawPlan(exs); });
+  };
+  document.getElementById('pCancel').onclick = () => { pState = null; };
+  document.getElementById('pSave').onclick = async () => {
+    keep();
+    if (!pState.name.trim()) { toast('Bitte einen Namen eingeben'); return; }
+    try { await savePlan({ id: pState.id, name: pState.name.trim() }, pState.ids); pState = null; toast('Plan gespeichert'); location.hash = '#/training'; }
+    catch (e) { toast(errMsg(e)); }
+  };
+  const del = document.getElementById('pDel');
+  if (del) del.onclick = async () => {
+    if (!confirm('Plan löschen? Eingetragene Trainings bleiben erhalten.')) return;
+    try { await deletePlan(pState.id); pState = null; location.hash = '#/training'; } catch (e) { toast(errMsg(e)); }
+  };
+}

@@ -8,6 +8,7 @@ import { renderRecipes, renderRecipeEdit } from './views/recipes.js';
 import { renderHistory } from './views/history.js';
 import { renderProfile } from './views/profile.js';
 import { renderTracker } from './views/tracker.js';
+import { renderTraining, renderWorkout, renderExercise, renderPlan } from './views/training.js';
 import { getProfile } from './store.js';
 import { stopScanner } from './views/foodpicker.js';
 
@@ -18,6 +19,10 @@ const routes = {
   rezept: renderRecipeEdit,
   verlauf: renderHistory,
   tracker: renderTracker,
+  training: renderTraining,
+  workout: renderWorkout,
+  uebung: renderExercise,
+  plan: renderPlan,
   profil: renderProfile
 };
 
@@ -44,7 +49,7 @@ async function route() {
   nav.hidden = name === 'add' || name === 'rezept';
   for (const a of nav.querySelectorAll('a')) {
     const tab = a.dataset.tab;
-    a.classList.toggle('on', tab === name || (tab === 'rezepte' && name === 'rezept'));
+    a.classList.toggle('on', tab === name || (tab === 'rezepte' && name === 'rezept') || (tab === 'training' && ['workout', 'uebung', 'plan'].includes(name)));
     if (a.classList.contains('on')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
   window.scrollTo(0, 0);

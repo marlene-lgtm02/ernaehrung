@@ -156,3 +156,60 @@ export async function setPeriodDay(day, on) {
   }
   return q(db.from('period_days').delete().eq('day', day));
 }
+
+// Training
+export async function exercises() {
+  return q(db.from('exercises').select('*').order('name'));
+}
+export async function addExercise(name) {
+  return q(db.from('exercises').insert({ name }).select().single());
+}
+export async function updateExercise(id, values) {
+  return q(db.from('exercises').update(values).eq('id', id));
+}
+export async function plans() {
+  const ps = await q(db.from('plans').select('*').order('name'));
+  const items = await q(db.from('plan_exercises').select('plan_id, exercise_id, position').order('position'));
+  return ps.map((p) => ({ ...p, exerciseIds: items.filter((i) => i.plan_id === p.id).map((i) => i.exercise_id) }));
+}
+export async function savePlan({ id, name }, exerciseIds) {
+  const plan = id
+    ? await q(db.from('plans').update({ name }).eq('id', id).select().single())
+    : await q(db.from('plans').insert({ name }).select().single());
+  await q(db.from('plan_exercises').delete().eq('plan_id', plan.id));
+  if (exerciseIds.length) await q(db.from('plan_exercises').insert(exerciseIds.map((exercise_id, position) => ({ plan_id: plan.id, exercise_id, position }))));
+  return plan;
+}
+export async function deletePlan(id) {
+  return q(db.from('plans').delete().eq('id', id));
+}
+export async function workouts(limit = 60) {
+  return q(db.from('workouts').select('*, plans(name)').order('day', { ascending: false }).order('created_at', { ascending: false }).limit(limit));
+}
+export async function createWorkout(values) {
+  return q(db.from('workouts').insert(values).select().single());
+}
+export async function getWorkout(id) {
+  return q(db.from('workouts').select('*, plans(name)').eq('id', id).single());
+}
+export async function updateWorkout(id, values) {
+  return q(db.from('workouts').update(values).eq('id', id));
+}
+export async function deleteWorkout(id) {
+  return q(db.from('workouts').delete().eq('id', id));
+}
+export async function setsForWorkout(workoutId) {
+  return q(db.from('workout_sets').select('*').eq('workout_id', workoutId).order('position'));
+}
+export async function allSets() {
+  return q(db.from('workout_sets').select('id, workout_id, exercise_id, reps, weight_kg, position, workouts(day)').order('created_at').limit(5000));
+}
+export async function addSet(values) {
+  return q(db.from('workout_sets').insert(values).select().single());
+}
+export async function updateSet(id, values) {
+  return q(db.from('workout_sets').update(values).eq('id', id));
+}
+export async function deleteSet(id) {
+  return q(db.from('workout_sets').delete().eq('id', id));
+}
