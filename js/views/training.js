@@ -9,6 +9,24 @@ const oneRM = (w, r) => (w && r ? w * (1 + r / 30) : 0);
 const missingTables = (e) => /exercises|workouts|workout_sets|plans|schema cache|does not exist/i.test(e?.message || '');
 const missingMsg = '<div class="head"><h1>Training</h1></div><div class="card"><p>Für das Training fehlen noch die Tabellen in der Datenbank. Bitte die Datei <b>05_training.sql</b> einmal im Supabase SQL Editor ausführen.</p></div>';
 
+// Foto verkleinern (max. 480 px, JPEG) und als Data-URL zurückgeben
+function shrinkPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 480 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL('image/jpeg', 0.72));
+    };
+    img.onerror = () => reject(new Error('Bild konnte nicht gelesen werden'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+const photoMissing = (e) => /photo/i.test(e?.message || '') && /column|schema/i.test(e?.message || '');
+
 function setsLine(sets) {
   if (!sets.length) return '';
   const same = sets.every((s) => s.reps === sets[0].reps && Number(s.weight_kg) === Number(sets[0].weight_kg));
@@ -64,7 +82,8 @@ export async function renderTraining() {
     const inPlan = plan?.exerciseIds.includes(x.id);
     return `<div data-row="${x.id}" style="border-top:1px solid var(--soft);padding:10px 0">
       <button class="list-item" data-open="${x.id}" style="border:none;padding:0;min-height:44px">
-        <span><span style="font-weight:600">${esc(x.name)}</span>${inPlan ? ' <span class="tiny muted">Plan</span>' : ''}<br>
+        ${x.photo ? `<img src="${x.photo}" alt="" style="width:48px;height:48px;object-fit:cover;border-radius:10px;flex:none">` : ''}
+        <span style="flex:1"><span style="font-weight:600">${esc(x.name)}</span>${inPlan ? ' <span class="tiny muted">Plan</span>' : ''}<br>
           <span class="small muted">${prev ? `zuletzt ${esc(setsLine(prev.sets))} · ${prev.day.slice(8,10)}.${prev.day.slice(5,7)}.` : 'noch nichts eingetragen'}</span></span>
         <span class="small" style="text-align:right;white-space:nowrap">${todays ? `<span style="color:var(--protein);font-weight:600">${esc(setsLine(todays.sets))}</span>` : progressHint(sess)}</span>
       </button>
@@ -300,11 +319,27 @@ export async function renderExercise() {
     <div class="card"><h2>Einheiten</h2>
       ${days.length ? [...days].reverse().map((d) => `<div class="row" style="padding:8px 0;border-top:1px solid var(--soft)"><span class="small">${esc(longDate(d))}</span><span class="small" style="text-align:right">${esc(setsLine(byDay[d]))}</span></div>`).join('') : '<p class="empty">Noch keine Sätze eingetragen.</p>'}
     </div>
+    <div class="card stack">
+      ${ex.photo ? `<img src="${ex.photo}" alt="Foto ${esc(ex.name)}" style="width:100%;border-radius:14px;display:block">` : '<p class="empty" style="margin:0">Noch kein Foto vom Gerät.</p>'}
+      <label class="btn quiet full" style="flex-direction:row;justify-content:center">${ex.photo ? 'Foto ersetzen' : 'Foto hinzufügen'}<input type="file" id="exPhoto" accept="image/*" hidden></label>
+      ${ex.photo ? '<button class="btn ghost full" id="exPhotoDel">Foto entfernen</button>' : ''}
+    </div>
     <form class="card stack" id="exForm">
       <label>Name<input id="exName" value="${esc(ex.name)}"></label>
       <label>Notiz (z. B. Sitzeinstellung)<input id="exNote" value="${esc(ex.note || '')}"></label>
       <button class="btn full">Speichern</button>
     </form>`;
+  const savePhoto = async (photo) => {
+    try { await updateExercise(id, { photo }); toast(photo ? 'Foto gespeichert' : 'Foto entfernt'); renderExercise(); }
+    catch (e) { toast(photoMissing(e) ? 'Bitte zuerst 06_geraetebilder.sql in Supabase ausführen' : errMsg(e)); }
+  };
+  document.getElementById('exPhoto').onchange = async (ev) => {
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    try { await savePhoto(await shrinkPhoto(file)); } catch (e) { toast(errMsg(e)); }
+  };
+  const pd = document.getElementById('exPhotoDel');
+  if (pd) pd.onclick = () => { if (confirm('Foto entfernen?')) savePhoto(null); };
   document.getElementById('exForm').onsubmit = async (ev) => {
     ev.preventDefault();
     try { await updateExercise(id, { name: document.getElementById('exName').value.trim() || ex.name, note: document.getElementById('exNote').value || null }); toast('Gespeichert'); renderExercise(); }
