@@ -22,11 +22,13 @@ begin
     raise exception 'Ungültiger Schlüssel';
   end if;
 
-  select coalesce(array_agg(distinct d::date), '{}')
+  select coalesce(array_agg(distinct x), '{}')
     into list
-    from unnest(regexp_split_to_array(coalesce(days, ''), '[,;\s]+')) as d
-   where d ~ '^\d{4}-\d{2}-\d{2}$'
-     and d::date between today - 14 and today;
+    from (
+      select case when d ~ '^\d{4}-\d{2}-\d{2}$' then d::date end as x
+        from unnest(regexp_split_to_array(coalesce(days, ''), '[,;\s]+')) as d
+    ) t
+   where x between today - 14 and today;
 
   delete from public.period_days
    where user_id = uid and day between today - 14 and today and not (day = any(list));
