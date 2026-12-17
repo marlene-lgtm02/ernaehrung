@@ -1,0 +1,71 @@
+// Einstieg: Login prüfen und Seiten anhand der Adresse (#/...) anzeigen
+import { db } from './supabase.js';
+import { app } from './ui.js';
+import { renderAuth } from './views/auth.js';
+import { renderToday } from './views/today.js';
+import { renderAdd } from './views/add.js';
+import { renderRecipes, renderRecipeEdit } from './views/recipes.js';
+import { renderHistory } from './views/history.js';
+import { renderProfile } from './views/profile.js';
+import { getProfile } from './store.js';
+import { stopScanner } from './views/foodpicker.js';
+
+const routes = {
+  heute: renderToday,
+  add: renderAdd,
+  rezepte: renderRecipes,
+  rezept: renderRecipeEdit,
+  verlauf: renderHistory,
+  profil: renderProfile
+};
+
+let session = null;
+let profileChecked = false;
+
+async function route() {
+  stopScanner();
+  const nav = document.getElementById('nav');
+  if (!session) {
+    nav.hidden = true;
+    profileChecked = false;
+    return renderAuth();
+  }
+  let name = (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'heute';
+  if (!profileChecked) {
+    profileChecked = true;
+    try {
+      const p = await getProfile();
+      if (!p && name !== 'profil') { location.hash = '#/profil?neu=1'; return; }
+    } catch (e) { /* ohne Verbindung trotzdem weiter */ }
+  }
+  if (!routes[name]) name = 'heute';
+  nav.hidden = name === 'add' || name === 'rezept';
+  for (const a of nav.querySelectorAll('a')) {
+    const tab = a.dataset.tab;
+    a.classList.toggle('on', tab === name || (tab === 'rezepte' && name === 'rezept'));
+    if (a.classList.contains('on')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+  window.scrollTo(0, 0);
+  try {
+    await routes[name]();
+  } catch (e) {
+    console.error(e);
+    app().innerHTML = `<div class="card"><p class="err">Da ist etwas schiefgelaufen: ${String(e.message || e).replace(/</g, '&lt;')}</p><a class="btn" href="#/heute">Zur Startseite</a></div>`;
+  }
+}
+
+window.addEventListener('hashchange', route);
+
+db.auth.onAuthStateChange((_event, s) => {
+  const changed = !!s !== !!session;
+  session = s;
+  if (changed) route();
+});
+
+const { data } = await db.auth.getSession();
+session = data.session;
+route();
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

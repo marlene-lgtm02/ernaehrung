@@ -1,0 +1,123 @@
+// Alle Datenbank-Zugriffe an einem Ort
+import { db, q } from './supabase.js';
+import { goals } from './calc.js';
+
+export async function userId() {
+  const { data } = await db.auth.getSession();
+  return data.session?.user?.id || null;
+}
+
+// Profil
+export async function getProfile() {
+  return q(db.from('profiles').select('*').maybeSingle());
+}
+export async function saveProfile(values) {
+  const user_id = await userId();
+  return q(db.from('profiles').upsert({ ...values, user_id, updated_at: new Date().toISOString() }).select().single());
+}
+
+// Gewicht
+export async function latestWeight() {
+  const rows = await q(db.from('weights').select('day, weight_kg').order('day', { ascending: false }).limit(1));
+  return rows[0] || null;
+}
+export async function weights(limit = 400) {
+  const rows = await q(db.from('weights').select('id, day, weight_kg').order('day', { ascending: false }).limit(limit));
+  return rows.reverse().map((r) => ({ ...r, weight_kg: Number(r.weight_kg) }));
+}
+export async function saveWeight(day, weight_kg) {
+  const user_id = await userId();
+  return q(db.from('weights').upsert({ user_id, day, weight_kg }, { onConflict: 'user_id,day' }));
+}
+export async function deleteWeight(id) {
+  return q(db.from('weights').delete().eq('id', id));
+}
+
+// Ziele für heute (Profil + aktuelles Gewicht)
+export async function currentGoals() {
+  const [profile, w] = await Promise.all([getProfile(), latestWeight()]);
+  return { profile, weight: w, goals: profile ? goals(profile, w?.weight_kg) : null };
+}
+
+// Tagebuch
+export async function entriesForDay(day) {
+  return q(db.from('entries').select('*, foods(name, nickel), recipes(name)').eq('day', day).order('created_at'));
+}
+export async function addEntry(entry) {
+  clearUsage();
+  return q(db.from('entries').insert(entry).select().single());
+}
+export async function deleteEntry(id) {
+  return q(db.from('entries').delete().eq('id', id));
+}
+export async function activityForDay(day) {
+  return q(db.from('activity_days').select('*').eq('day', day).maybeSingle());
+}
+
+// Lebensmittel
+export async function searchOwnFoods(term) {
+  const t = term.replace(/[%_,()]/g, ' ').trim();
+  return q(db.from('foods').select('*').or(`name.ilike.%${t}%,brand.ilike.%${t}%`).order('name').limit(30));
+}
+export async function foodByBarcode(code) {
+  const rows = await q(db.from('foods').select('*').eq('barcode', code).limit(1));
+  return rows[0] || null;
+}
+export async function getFood(id) {
+  return q(db.from('foods').select('*').eq('id', id).single());
+}
+// Speichert ein Lebensmittel; bei bekanntem Barcode wird das vorhandene genommen.
+export async function ensureFood(food) {
+  if (food.id) return food;
+  if (food.barcode) {
+    const existing = await foodByBarcode(food.barcode);
+    if (existing) return existing;
+  }
+  return q(db.from('foods').insert(food).select().single());
+}
+export async function updateFood(id, values) {
+  return q(db.from('foods').update(values).eq('id', id).select().single());
+}
+// Häufig und zuletzt genutzte Lebensmittel aus den letzten Einträgen.
+// Liefert außerdem die Nutzungszahl je Lebensmittel, damit Suchtreffer danach sortiert werden.
+let usageCache = null;
+export async function foodUsage() {
+  if (usageCache) return usageCache;
+  const rows = await q(db.from('entries').select('food_id, created_at, foods(*)').not('food_id', 'is', null).order('created_at', { ascending: false }).limit(1000));
+  const count = new Map();
+  const byId = new Map();
+  const recent = [];
+  for (const r of rows) {
+    if (!r.foods) continue;
+    count.set(r.food_id, (count.get(r.food_id) || 0) + 1);
+    if (!byId.has(r.food_id)) { byId.set(r.food_id, r.foods); recent.push(r.foods); }
+  }
+  const frequent = [...byId.values()].filter((f) => count.get(f.id) >= 2).sort((a, b) => count.get(b.id) - count.get(a.id));
+  usageCache = { count, recent: recent.slice(0, 15), frequent: frequent.slice(0, 15) };
+  return usageCache;
+}
+export function clearUsage() { usageCache = null; }
+
+// Rezepte
+export async function recipes() {
+  return q(db.from('recipes').select('*').order('name'));
+}
+export async function recipeFull(id) {
+  const recipe = await q(db.from('recipes').select('*').eq('id', id).single());
+  const ings = await q(db.from('recipe_ingredients').select('id, grams, food_id, foods(*)').eq('recipe_id', id));
+  return { recipe, ingredients: ings.map((i) => ({ id: i.id, grams: Number(i.grams), food: i.foods })) };
+}
+export async function saveRecipe({ id, name, cooked_weight_g, note }, ingredients) {
+  const values = { name, cooked_weight_g: cooked_weight_g || null, note: note || null };
+  const recipe = id
+    ? await q(db.from('recipes').update(values).eq('id', id).select().single())
+    : await q(db.from('recipes').insert(values).select().single());
+  await q(db.from('recipe_ingredients').delete().eq('recipe_id', recipe.id));
+  if (ingredients.length) {
+    await q(db.from('recipe_ingredients').insert(ingredients.map((i) => ({ recipe_id: recipe.id, food_id: i.food.id, grams: i.grams }))));
+  }
+  return recipe;
+}
+export async function deleteRecipe(id) {
+  return q(db.from('recipes').delete().eq('id', id));
+}
