@@ -50,7 +50,13 @@ export async function renderProfile() {
       <p class="err" id="pErr" hidden></p>
       <button class="btn full" type="submit">Speichern</button>
     </form>
-    ${isNew ? '' : '<button class="btn ghost full" id="logout" style="margin-top:12px">Abmelden</button>'}`;
+    ${isNew ? '' : `<div class="card stack">
+      <h2 style="margin:0">Apple Health Sync</h2>
+      <p class="small muted" style="margin:0">Diesen Schlüssel trägst du im Kurzbefehl ein. Er erlaubt nur, Schritte und Kalorien für heute zu übertragen.</p>
+      ${p.sync_key ? `<input id="syncKey" readonly value="${esc(p.sync_key)}" style="font-family:monospace;font-size:14px"><button class="btn quiet full" id="copyKey" type="button">Schlüssel kopieren</button>` : ''}
+      <button class="btn ${p.sync_key ? 'ghost' : ''} full" id="newKey" type="button">${p.sync_key ? 'Neuen Schlüssel erzeugen' : 'Schlüssel erzeugen'}</button>
+    </div>
+    <button class="btn ghost full" id="logout" style="margin-top:12px">Abmelden</button>`}`;
 
   const form = document.getElementById('pf');
   const read = () => {
@@ -105,6 +111,19 @@ export async function renderProfile() {
       err.textContent = errMsg(e);
       err.hidden = false;
     }
+  };
+  const nk = document.getElementById('newKey');
+  if (nk) nk.onclick = async () => {
+    if (p.sync_key && !confirm('Neuen Schlüssel erzeugen? Der alte funktioniert dann nicht mehr, du musst ihn im Kurzbefehl ersetzen.')) return;
+    const bytes = crypto.getRandomValues(new Uint8Array(18));
+    const key = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    try { await saveProfile({ sync_key: key }); toast('Schlüssel erzeugt'); renderProfile(); }
+    catch (e) { toast(/sync_key/.test(e.message || '') ? 'Bitte zuerst 03_health_sync.sql in Supabase ausführen.' : errMsg(e)); }
+  };
+  const ck = document.getElementById('copyKey');
+  if (ck) ck.onclick = async () => {
+    try { await navigator.clipboard.writeText(p.sync_key); toast('Schlüssel kopiert'); }
+    catch (e) { const i = document.getElementById('syncKey'); i.select(); toast('Bitte markieren und kopieren'); }
   };
   const lo = document.getElementById('logout');
   if (lo) lo.onclick = () => db.auth.signOut();
