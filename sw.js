@@ -1,5 +1,5 @@
 // Service Worker: hält die App-Dateien bereit, Daten kommen immer frisch aus der Datenbank.
-const CACHE = 'ernaehrung-v4';
+const CACHE = 'ernaehrung-v5';
 const FILES = ['./', './index.html', './css/app.css', './js/app.js', './js/ui.js', './js/calc.js', './js/store.js', './js/supabase.js', './js/off.js', './js/basics.js', './js/cycle.js', './js/views/tracker.js', './js/views/training.js',
   './js/views/auth.js', './js/views/today.js', './js/views/add.js', './js/views/foodpicker.js', './js/views/recipes.js', './js/views/history.js', './js/views/profile.js',
   './manifest.webmanifest', './icons/icon-180.png'];

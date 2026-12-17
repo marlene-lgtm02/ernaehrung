@@ -16,23 +16,61 @@ function setsLine(sets) {
   return sets.map((s) => `${s.reps ?? '–'}×${fmt(s.weight_kg)}`).join(', ') + ' kg';
 }
 
-// ---------- Übersicht ----------
+// ---------- Übersicht: Geräte direkt eintragen ----------
+let tState = { day: null, plan: '', open: null };
+
+// Einheiten je Übung: [{ day, sets, max }], nach Datum sortiert
+function sessionsOf(sets, exId) {
+  const by = {};
+  for (const s of sets) if (s.exercise_id === exId) (by[s.workouts?.day || ''] ||= []).push(s);
+  return Object.keys(by).sort().map((d) => ({ day: d, sets: by[d], max: Math.max(0, ...by[d].map((s) => Number(s.weight_kg) || 0)) }));
+}
+
+function progressHint(sess) {
+  if (sess.length < 2) return '';
+  const a = sess[sess.length - 2].max, b = sess[sess.length - 1].max;
+  if (b > a) return `<span style="color:var(--protein);font-weight:600">+${fmt(b - a)} kg</span>`;
+  if (b < a) return `<span class="muted">${fmt(b - a)} kg</span>`;
+  let n = 1;
+  for (let i = sess.length - 2; i >= 0 && sess[i].max === b; i--) n++;
+  return n >= 3 ? `<span style="color:var(--carbs);font-weight:600">${n}× gleich, steigern?</span>` : '<span class="muted">gleich</span>';
+}
+
 export async function renderTraining() {
   let ws, exs, ps, sets;
-  try { [ws, exs, ps, sets] = await Promise.all([workouts(), exercises(), plans(), allSets()]); }
+  try { [ws, exs, ps, sets] = await Promise.all([workouts(200), exercises(), plans(), allSets()]); }
   catch (e) { if (missingTables(e)) { app().innerHTML = missingMsg; return; } throw e; }
-
-  const today = isoDay();
+  if (!tState.day) tState.day = isoDay();
+  const day = tState.day;
   const weekAgo = isoDay(new Date(Date.now() - 6 * 86400000));
   const monthAgo = isoDay(new Date(Date.now() - 29 * 86400000));
   const daysSet = (from) => new Set(ws.filter((w) => w.day >= from).map((w) => w.day)).size;
-  const best = {};
-  for (const s of sets) {
-    const w = Number(s.weight_kg) || 0;
-    if (!best[s.exercise_id] || w > best[s.exercise_id]) best[s.exercise_id] = w;
-  }
+  const plan = ps.find((p) => p.id === tState.plan);
+  if (tState.plan && !plan) tState.plan = '';
+
+  // Reihenfolge: Planübungen zuerst (nur als Orientierung), danach zuletzt benutzte, dann Rest
+  const lastUsed = {};
+  for (const s of sets) { const d = s.workouts?.day || ''; if (!lastUsed[s.exercise_id] || d > lastUsed[s.exercise_id]) lastUsed[s.exercise_id] = d; }
+  const rest = exs.filter((x) => !plan?.exerciseIds.includes(x.id))
+    .sort((a, b) => (lastUsed[b.id] || '').localeCompare(lastUsed[a.id] || '') || a.name.localeCompare(b.name));
+  const ordered = [...(plan?.exerciseIds || []).map((id) => exs.find((x) => x.id === id)).filter(Boolean), ...rest];
   const byWorkout = {};
   for (const s of sets) (byWorkout[s.workout_id] ||= []).push(s);
+
+  const row = (x) => {
+    const sess = sessionsOf(sets, x.id);
+    const todays = sess.find((s) => s.day === day);
+    const prev = [...sess].reverse().find((s) => s.day !== day);
+    const inPlan = plan?.exerciseIds.includes(x.id);
+    return `<div data-row="${x.id}" style="border-top:1px solid var(--soft);padding:10px 0">
+      <button class="list-item" data-open="${x.id}" style="border:none;padding:0;min-height:44px">
+        <span><span style="font-weight:600">${esc(x.name)}</span>${inPlan ? ' <span class="tiny muted">Plan</span>' : ''}<br>
+          <span class="small muted">${prev ? `zuletzt ${esc(setsLine(prev.sets))} · ${prev.day.slice(8,10)}.${prev.day.slice(5,7)}.` : 'noch nichts eingetragen'}</span></span>
+        <span class="small" style="text-align:right;white-space:nowrap">${todays ? `<span style="color:var(--protein);font-weight:600">${esc(setsLine(todays.sets))}</span>` : progressHint(sess)}</span>
+      </button>
+      ${tState.open === x.id ? entryForm(x, prev, todays) : ''}
+    </div>`;
+  };
 
   app().innerHTML = `
     <div class="head"><div><div class="muted small">Gym</div><h1>Training</h1></div></div>
@@ -41,35 +79,77 @@ export async function renderTraining() {
       <div class="card"><div class="tiny muted" style="font-weight:600">Letzte 30 Tage</div><div class="num" style="font-size:28px">${daysSet(monthAgo)}</div><div class="small muted">Trainingstage</div></div>
     </div>
     <div class="card stack">
-      <h2 style="margin:0">Training starten</h2>
-      ${ps.map((p) => `<button class="btn quiet full" data-start="${p.id}">${esc(p.name)}</button>`).join('')}
-      <button class="btn full" data-start="">Freies Training</button>
+      <div class="row"><h2 style="margin:0">Gewichte eintragen</h2></div>
+      <label>Trainingstag<input type="date" id="tDay" value="${esc(day)}"></label>
+      ${ps.length ? `<div class="tabs" role="group" aria-label="Plan als Orientierung">
+        <button class="tab ${tState.plan ? '' : 'on'}" data-plan="">Alle Geräte</button>
+        ${ps.map((p) => `<button class="tab ${tState.plan === p.id ? 'on' : ''}" data-plan="${p.id}">${esc(p.name)}</button>`).join('')}
+      </div>` : ''}
+      <div>${ordered.length ? ordered.map(row).join('') : '<p class="empty">Noch keine Geräte. Lege unten dein erstes an.</p>'}</div>
+      <form class="row" id="newEx" style="gap:8px"><input id="newExName" placeholder="Neues Gerät, z. B. Beinpresse"><button class="btn">Neu</button></form>
     </div>
-    <div class="card"><h2>Letzte Einheiten</h2>
+    <div class="card"><h2>Trainingstage</h2>
       ${ws.length ? ws.slice(0, 15).map((w) => {
         const s = byWorkout[w.id] || [];
         const n = new Set(s.map((x) => x.exercise_id)).size;
         const vol = s.reduce((a, x) => a + (Number(x.weight_kg) || 0) * (x.reps || 0), 0);
-        return `<a class="list-item" style="text-decoration:none" href="#/workout?id=${w.id}"><span><span style="font-weight:600">${esc(longDate(w.day))}</span><br><span class="small muted">${esc(w.plans?.name || 'Freies Training')} · ${n} Übungen</span></span><span class="small muted" style="text-align:right"><span class="num" style="color:var(--ink)">${fmt0(vol)}</span> kg<br>bewegt</span></a>`;
+        return `<a class="list-item" style="text-decoration:none" href="#/workout?id=${w.id}"><span><span style="font-weight:600">${esc(longDate(w.day))}</span><br><span class="small muted">${n} ${n === 1 ? 'Gerät' : 'Geräte'} · bearbeiten</span></span><span class="small muted" style="text-align:right"><span class="num" style="color:var(--ink)">${fmt0(vol)}</span> kg<br>bewegt</span></a>`;
       }).join('') : '<p class="empty">Noch kein Training eingetragen.</p>'}
     </div>
-    <div class="card"><h2>Übungen</h2>
-      ${exs.length ? exs.map((x) => `<a class="list-item" style="text-decoration:none" href="#/uebung?id=${x.id}"><span style="font-weight:600">${esc(x.name)}</span><span class="small muted">${best[x.id] ? 'max ' + fmt(best[x.id]) + ' kg' : ''}</span></a>`).join('') : '<p class="empty">Übungen entstehen beim ersten Training oder in einem Plan.</p>'}
-    </div>
-    <div class="card"><h2>Trainingspläne</h2>
-      ${ps.map((p) => `<a class="list-item" style="text-decoration:none" href="#/plan?id=${p.id}"><span style="font-weight:600">${esc(p.name)}</span><span class="small muted">${p.exerciseIds.length} Übungen</span></a>`).join('')}
+    <div class="card"><h2>Pläne als Orientierung</h2>
+      <p class="small muted" style="margin-top:0">Ein Plan sortiert nur die Geräte oben vor. Du kannst trotzdem jedes Gerät eintragen.</p>
+      ${ps.map((p) => `<a class="list-item" style="text-decoration:none" href="#/plan?id=${p.id}"><span style="font-weight:600">${esc(p.name)}</span><span class="small muted">${p.exerciseIds.length} Geräte</span></a>`).join('')}
       <a class="btn quiet full" href="#/plan" style="margin-top:10px">Neuen Plan anlegen</a>
     </div>`;
 
-  app().querySelectorAll('[data-start]').forEach((b) => {
-    b.onclick = async () => {
-      b.disabled = true;
-      try {
-        const w = await createWorkout({ day: today, plan_id: b.dataset.start || null });
-        location.hash = `#/workout?id=${w.id}`;
-      } catch (e) { toast(errMsg(e)); b.disabled = false; }
-    };
+  document.getElementById('tDay').onchange = (ev) => { tState.day = ev.target.value || isoDay(); tState.open = null; renderTraining(); };
+  app().querySelectorAll('[data-plan]').forEach((b) => { b.onclick = () => { tState.plan = b.dataset.plan; renderTraining(); }; });
+  app().querySelectorAll('[data-open]').forEach((b) => {
+    b.onclick = () => { tState.open = tState.open === b.dataset.open ? null : b.dataset.open; renderTraining(); };
   });
+  document.getElementById('newEx').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const name = document.getElementById('newExName').value.trim();
+    if (!name) return;
+    const same = exs.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    try { const x = same || await addExercise(name); tState.open = x.id; renderTraining(); } catch (e) { toast(errMsg(e)); }
+  };
+  const f = document.getElementById('entryForm');
+  if (f) {
+    f.querySelector('#eKg').focus({ preventScroll: true });
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const kg = parseNum(f.querySelector('#eKg').value);
+      const reps = parseNum(f.querySelector('#eReps').value);
+      const n = Math.max(1, Math.min(10, Math.round(parseNum(f.querySelector('#eSets').value) || 1)));
+      if (kg == null) { toast('Bitte das Gewicht eingeben'); return; }
+      const btn = f.querySelector('button'); btn.disabled = true;
+      try {
+        let w = ws.find((x) => x.day === day);
+        if (!w) w = await createWorkout({ day, plan_id: tState.plan || null });
+        const pos = sets.filter((s) => s.workout_id === w.id && s.exercise_id === tState.open).length;
+        for (let i = 0; i < n; i++) await addSet({ workout_id: w.id, exercise_id: tState.open, position: pos + i, reps: reps == null ? null : Math.round(reps), weight_kg: kg });
+        tState.open = null;
+        toast('Eingetragen');
+        renderTraining();
+      } catch (e) { toast(errMsg(e)); btn.disabled = false; }
+    };
+  }
+}
+
+function entryForm(x, prev, todays) {
+  const t = (todays?.sets || prev?.sets || []);
+  const last = t[t.length - 1] || {};
+  const nSets = todays ? 1 : (prev?.sets.length || 3);
+  return `<form id="entryForm" class="stack" style="margin-top:10px;background:var(--soft);border-radius:14px;padding:12px">
+    <div class="row" style="gap:8px">
+      <label style="flex:1.2">kg<input id="eKg" inputmode="decimal" value="${last.weight_kg != null ? fmt(last.weight_kg) : ''}"></label>
+      <label style="flex:1">Wdh.<input id="eReps" inputmode="numeric" value="${last.reps ?? ''}"></label>
+      <label style="flex:1">Sätze<input id="eSets" inputmode="numeric" value="${nSets}"></label>
+    </div>
+    ${todays ? `<p class="small muted" style="margin:0">Schon eingetragen: ${esc(setsLine(todays.sets))}. Weitere Sätze kommen dazu.</p>` : ''}
+    <div class="row" style="gap:8px"><button class="btn" style="flex:1">Speichern</button><a class="btn quiet" href="#/uebung?id=${x.id}">Verlauf</a></div>
+  </form>`;
 }
 
 // Auswahl einer Übung: vorhandene antippen oder neuen Namen eingeben
