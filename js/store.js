@@ -150,6 +150,17 @@ export async function cycleSignals(fromDay) {
   try { return await q(db.from('daily_logs').select('day, mucus, cycle_signs').gte('day', fromDay).order('day')); }
   catch { return []; }
 }
+// Auswertung: Daten eines Zeitraums
+export async function analysisData(from) {
+  const safe = (pr) => pr.catch(() => []);
+  const [entries, logs, skin, activity] = await Promise.all([
+    q(db.from('entries').select('day, meal, kcal, protein_g, carbs_g, fiber_g, grams, food_id, estimate_name, foods(name, nickel, kcal, protein_g, carbs_g, fiber_g), recipes(name)').gte('day', from).limit(5000)),
+    safe(q(db.from('daily_logs').select('*').gte('day', from))),
+    safe(q(db.from('skin_entries').select('day, strength').gte('day', from))),
+    safe(q(db.from('activity_days').select('day, steps, active_kcal').gte('day', from)))
+  ]);
+  return { entries, logs, skin, activity };
+}
 export async function skinEntries(day) {
   return q(db.from('skin_entries').select('*').eq('day', day).order('created_at'));
 }
