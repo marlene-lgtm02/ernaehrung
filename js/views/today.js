@@ -18,18 +18,13 @@ export async function renderToday() {
 
   const mealHtml = MEALS.map((m) => {
     const list = entries.filter((e) => e.meal === m.id);
-    const kcal = list.reduce((a, e) => a + (Number(e.kcal) || 0), 0);
-    const items = list.map((e) => {
-      const name = e.foods?.name || e.recipes?.name || e.estimate_name || 'Eintrag';
-      const sub = e.is_estimate ? 'geschätzt' : `${fmt0(e.grams)} g`;
-      return `<button class="entry" data-del="${e.id}" data-name="${esc(name)}">
-        <span class="name">${dot(e.foods?.nickel)}<span>${esc(name)} <span class="muted small">${sub}</span></span></span>
-        <span class="num">${fmt0(e.kcal)}</span></button>`;
-    }).join('');
-    return `<div class="meal">
-      <div class="row"><div><div class="meal-title">${m.label}</div><div class="muted small">${list.length ? fmt0(kcal) + ' kcal' : 'Noch nichts eingetragen'}</div></div>
-      <a class="plus" href="#/add?meal=${m.id}&day=${day}" aria-label="${m.label}: Eintrag hinzufügen">+</a></div>
-      ${items}
+    const ms = sumEntries(list);
+    return `<div class="meal row">
+      <a href="#/mahlzeit?meal=${m.id}&day=${day}" style="flex:1;text-decoration:none;color:inherit;min-height:44px;display:block">
+        <div class="meal-title">${m.label} <span class="muted" aria-hidden="true">›</span></div>
+        <div class="muted small">${list.length ? `<span class="num" style="color:var(--ink)">${fmt0(ms.kcal)}</span> kcal · ${list.length} ${list.length === 1 ? 'Eintrag' : 'Einträge'} · E ${fmt0(ms.protein_g)} g` : 'Noch nichts eingetragen'}</div>
+      </a>
+      <a class="plus" href="#/add?meal=${m.id}&day=${day}" aria-label="${m.label}: Eintrag hinzufügen">+</a>
     </div>`;
   }).join('');
 
@@ -92,12 +87,6 @@ export async function renderToday() {
       </form>
     </div>`;
 
-  app().querySelectorAll('[data-del]').forEach((b) => {
-    b.onclick = async () => {
-      if (!confirm(`„${b.dataset.name}“ löschen?`)) return;
-      try { await deleteEntry(b.dataset.del); toast('Gelöscht'); renderToday(); } catch (e) { toast(errMsg(e)); }
-    };
-  });
   document.getElementById('wForm').onsubmit = async (ev) => {
     ev.preventDefault();
     const v = parseNum(document.getElementById('wIn').value);

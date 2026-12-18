@@ -16,11 +16,12 @@ let ctx = {};
 
 export async function renderAdd() {
   const p = params();
-  ctx = { meal: p.meal || 'snack', day: p.day || isoDay() };
+  ctx = { meal: p.meal || 'snack', day: p.day || isoDay(), from: p.from };
+  ctx.back = () => (ctx.from === 'mahlzeit' ? `#/mahlzeit?meal=${ctx.meal}&day=${ctx.day}` : `#/heute?day=${ctx.day}`);
   app().innerHTML = `
     <div class="head">
       <div><div class="muted small">${esc(mealLabel(ctx.meal))}</div><h1>Eintragen</h1></div>
-      <a class="btn quiet" href="#/heute?day=${ctx.day}" id="close">Fertig</a>
+      <a class="btn quiet" href="${ctx.back()}" id="close">Fertig</a>
     </div>
     <div class="tabs" role="tablist">${TABS.map((t) => `<button class="tab" role="tab" data-t="${t.id}">${t.label}</button>`).join('')}</div>
     <div class="card" id="pane"></div>`;
@@ -168,7 +169,7 @@ function mountEstimate(pane) {
         carbs_g: parseNum(f.get('carbs_g')) || 0, fiber_g: parseNum(f.get('fiber_g')) || 0
       });
       toast('Schätzung eingetragen');
-      location.hash = `#/heute?day=${ctx.day}`;
+      location.hash = ctx.back();
     } catch (e) { toast(errMsg(e)); }
   };
 }

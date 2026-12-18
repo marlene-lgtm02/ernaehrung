@@ -4,6 +4,7 @@ import { app } from './ui.js';
 import { renderAuth } from './views/auth.js';
 import { renderToday } from './views/today.js';
 import { renderAdd } from './views/add.js';
+import { renderMeal } from './views/meal.js';
 import { renderRecipes, renderRecipeEdit } from './views/recipes.js';
 import { renderHistory } from './views/history.js';
 import { renderProfile } from './views/profile.js';
@@ -15,6 +16,7 @@ import { stopScanner } from './views/foodpicker.js';
 const routes = {
   heute: renderToday,
   add: renderAdd,
+  mahlzeit: renderMeal,
   rezepte: renderRecipes,
   rezept: renderRecipeEdit,
   verlauf: renderHistory,
@@ -49,7 +51,7 @@ async function route() {
   nav.hidden = name === 'add' || name === 'rezept';
   for (const a of nav.querySelectorAll('a')) {
     const tab = a.dataset.tab;
-    a.classList.toggle('on', tab === name || (tab === 'rezepte' && name === 'rezept') || (tab === 'training' && ['workout', 'uebung', 'plan'].includes(name)));
+    a.classList.toggle('on', tab === name || (tab === 'rezepte' && name === 'rezept') || (tab === 'heute' && name === 'mahlzeit') || (tab === 'training' && ['workout', 'uebung', 'plan'].includes(name)));
     if (a.classList.contains('on')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
   window.scrollTo(0, 0);
