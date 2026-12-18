@@ -167,6 +167,9 @@ export async function addExercise(name) {
 export async function updateExercise(id, values) {
   return q(db.from('exercises').update(values).eq('id', id));
 }
+export async function deleteExercise(id) {
+  return q(db.from('exercises').delete().eq('id', id));
+}
 export async function plans() {
   const ps = await q(db.from('plans').select('*').order('name'));
   const items = await q(db.from('plan_exercises').select('plan_id, exercise_id, position').order('position'));

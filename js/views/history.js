@@ -4,15 +4,18 @@ import { weights, saveWeight, deleteWeight, currentGoals } from '../store.js';
 import { trend } from '../calc.js';
 
 function chart(points, goal) {
-  if (points.length < 2) return '<p class="empty">Ab zwei Einträgen erscheint hier dein Verlauf.</p>';
+  if (!points.length) return '<p class="empty">Trag dein Gewicht ein, dann erscheint hier deine Kurve.</p>';
   const W = 340, H = 180, P = 28;
   const ws = points.flatMap((p) => [p.weight_kg, p.trend]);
   const min = Math.floor(Math.min(...ws) - 0.5), max = Math.ceil(Math.max(...ws) + 0.5);
-  const t0 = new Date(points[0].day).getTime(), t1 = new Date(points[points.length - 1].day).getTime() || t0 + 1;
-  const x = (d) => P + (new Date(d).getTime() - t0) / Math.max(1, t1 - t0) * (W - P - 8);
+  const t0 = new Date(points[0].day).getTime(), t1 = new Date(points[points.length - 1].day).getTime();
+  const x = (d) => (t1 === t0 ? (P + W - 8) / 2 : P + (new Date(d).getTime() - t0) / (t1 - t0) * (W - P - 8));
+  const sd = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}.`;
   const y = (v) => 8 + (max - v) / (max - min) * (H - 8 - 22);
   const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.day).toFixed(1)},${y(p.trend).toFixed(1)}`).join(' ');
-  const dots = points.map((p) => `<circle cx="${x(p.day).toFixed(1)}" cy="${y(p.weight_kg).toFixed(1)}" r="2.5" fill="var(--muted)" opacity="0.5"></circle>`).join('');
+  const dots = points.map((p) => `<circle cx="${x(p.day).toFixed(1)}" cy="${y(p.weight_kg).toFixed(1)}" r="${points.length > 1 ? 2.5 : 4}" fill="${points.length > 1 ? 'var(--muted)' : 'var(--ink)'}" opacity="${points.length > 1 ? 0.5 : 1}"></circle>`).join('')
+    + `<text x="${points.length > 1 ? P : x(points[0].day)}" y="${H - 4}" font-size="10" fill="var(--muted)" text-anchor="${points.length > 1 ? 'start' : 'middle'}">${sd(points[0].day)}</text>`
+    + (points.length > 1 ? `<text x="${W - 8}" y="${H - 4}" font-size="10" fill="var(--muted)" text-anchor="end">${sd(points[points.length - 1].day)}</text>` : '');
   const goalLine = goal && goal >= min && goal <= max ? `<line x1="${P}" x2="${W - 8}" y1="${y(goal)}" y2="${y(goal)}" stroke="var(--protein)" stroke-dasharray="4 4"></line><text x="${W - 8}" y="${y(goal) - 4}" text-anchor="end" font-size="10" fill="var(--protein)">Ziel ${fmt(goal)}</text>` : '';
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gewichtsverlauf mit Trendlinie">
     <text x="0" y="${y(max) + 4}" font-size="10" fill="var(--muted)">${max}</text>

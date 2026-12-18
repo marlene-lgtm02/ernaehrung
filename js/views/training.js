@@ -1,7 +1,7 @@
 // Training: Einheiten, Sätze, Pläne und Statistiken je Übung
 import { app, esc, fmt, fmt0, toast, errMsg, params, isoDay, longDate, parseNum } from '../ui.js';
 import {
-  exercises, addExercise, updateExercise, plans, savePlan, deletePlan, workouts, createWorkout, getWorkout,
+  exercises, addExercise, updateExercise, deleteExercise, plans, savePlan, deletePlan, workouts, createWorkout, getWorkout,
   updateWorkout, deleteWorkout, setsForWorkout, allSets, addSet, updateSet, deleteSet
 } from '../store.js';
 
@@ -85,7 +85,7 @@ export async function renderTraining() {
         ${x.photo ? `<img src="${x.photo}" alt="" style="width:48px;height:48px;object-fit:cover;border-radius:10px;flex:none">` : ''}
         <span style="flex:1"><span style="font-weight:600">${esc(x.name)}</span>${inPlan ? ' <span class="tiny muted">Plan</span>' : ''}<br>
           <span class="small muted">${prev ? `zuletzt ${esc(setsLine(prev.sets))} · ${prev.day.slice(8,10)}.${prev.day.slice(5,7)}.` : 'noch nichts eingetragen'}</span></span>
-        <span class="small" style="text-align:right;white-space:nowrap">${todays ? `<span style="color:var(--protein);font-weight:600">${esc(setsLine(todays.sets))}</span>` : progressHint(sess)}</span>
+        <span class="small" style="text-align:right;white-space:nowrap">${spark(sess)}${todays ? `<span style="color:var(--protein);font-weight:600">${esc(setsLine(todays.sets))}</span>` : progressHint(sess)}</span>
       </button>
       ${tState.open === x.id ? entryForm(x, prev, todays) : ''}
     </div>`;
@@ -133,6 +133,12 @@ export async function renderTraining() {
     const same = exs.find((x) => x.name.toLowerCase() === name.toLowerCase());
     try { const x = same || await addExercise(name); tState.open = x.id; renderTraining(); } catch (e) { toast(errMsg(e)); }
   };
+  app().querySelectorAll('#entryForm [data-delset]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('Diesen Satz löschen?')) return;
+      try { await deleteSet(b.dataset.delset); toast('Gelöscht'); renderTraining(); } catch (e) { toast(errMsg(e)); }
+    };
+  });
   const f = document.getElementById('entryForm');
   if (f) {
     f.querySelector('#eKg').focus({ preventScroll: true });
@@ -166,7 +172,8 @@ function entryForm(x, prev, todays) {
       <label style="flex:1">Wdh.<input id="eReps" inputmode="numeric" value="${last.reps ?? ''}"></label>
       <label style="flex:1">Sätze<input id="eSets" inputmode="numeric" value="${nSets}"></label>
     </div>
-    ${todays ? `<p class="small muted" style="margin:0">Schon eingetragen: ${esc(setsLine(todays.sets))}. Weitere Sätze kommen dazu.</p>` : ''}
+    ${todays ? `<div><p class="small muted" style="margin:0 0 4px">Schon eingetragen, neue Sätze kommen dazu:</p>
+      ${todays.sets.map((s, i) => `<div class="row" style="gap:8px;padding:2px 0"><span class="small muted" style="width:52px">Satz ${i + 1}</span><span class="small" style="flex:1">${s.reps ?? '–'} × ${fmt(s.weight_kg)} kg</span><button type="button" class="iconbtn" data-delset="${s.id}" aria-label="Satz löschen" style="background:var(--card)">×</button></div>`).join('')}</div>` : ''}
     <div class="row" style="gap:8px"><button class="btn" style="flex:1">Speichern</button><a class="btn quiet" href="#/uebung?id=${x.id}">Verlauf</a></div>
   </form>`;
 }
@@ -274,21 +281,35 @@ function drawWorkout(w, sets, exs, order, history) {
 }
 
 // ---------- Statistik je Übung ----------
+const shortDay = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}.`;
 function lineChart(points, label) {
-  if (points.length < 2) return '<p class="empty">Ab zwei Einheiten erscheint hier der Verlauf.</p>';
-  const W = 340, H = 170, P = 28;
+  if (!points.length) return '<p class="empty">Noch keine Werte.</p>';
+  const W = 340, H = 180, P = 30;
   const vs = points.map((p) => p.v);
-  const min = Math.floor(Math.min(...vs) - 1), max = Math.ceil(Math.max(...vs) + 1);
+  const min = Math.floor(Math.min(...vs) - 2), max = Math.ceil(Math.max(...vs) + 2);
   const t0 = new Date(points[0].day).getTime(), t1 = new Date(points[points.length - 1].day).getTime();
-  const x = (d) => P + (new Date(d).getTime() - t0) / Math.max(1, t1 - t0) * (W - P - 8);
-  const y = (v) => 8 + (max - v) / Math.max(1, max - min) * (H - 30);
+  const x = (d) => (t1 === t0 ? (P + W - 8) / 2 : P + (new Date(d).getTime() - t0) / (t1 - t0) * (W - P - 8));
+  const y = (v) => 8 + (max - v) / Math.max(1, max - min) * (H - 34);
   const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.day).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+  const lastP = points[points.length - 1];
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">
     <text x="0" y="${y(max) + 4}" font-size="10" fill="var(--muted)">${max}</text>
     <text x="0" y="${y(min) + 4}" font-size="10" fill="var(--muted)">${min}</text>
+    <text x="${P}" y="${H - 4}" font-size="10" fill="var(--muted)">${shortDay(points[0].day)}</text>
+    ${points.length > 1 ? `<text x="${W - 8}" y="${H - 4}" font-size="10" fill="var(--muted)" text-anchor="end">${shortDay(lastP.day)}</text>` : ''}
     <path d="${path}" fill="none" stroke="var(--ink)" stroke-width="2.5" stroke-linejoin="round"></path>
-    ${points.map((p) => `<circle cx="${x(p.day).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="3" fill="var(--protein)"></circle>`).join('')}
-  </svg>`;
+    ${points.map((p) => `<circle cx="${x(p.day).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="3.5" fill="var(--protein)"></circle>`).join('')}
+    <text x="${Math.min(W - 8, x(lastP.day) + 6)}" y="${y(lastP.v) - 8}" font-size="11" font-weight="700" fill="var(--ink)" text-anchor="${points.length > 1 ? 'end' : 'middle'}">${fmt(lastP.v)} kg</text>
+  </svg>${points.length < 2 ? '<p class="muted tiny" style="margin:6px 0 0">Ab der zweiten Einheit wird daraus eine Kurve.</p>' : ''}`;
+}
+
+// kleine Verlaufskurve für die Geräteliste
+function spark(sess) {
+  if (sess.length < 2) return '';
+  const pts = sess.slice(-8), W = 64, H = 22;
+  const vs = pts.map((s) => s.max), min = Math.min(...vs), max = Math.max(...vs);
+  const xy = pts.map((s, i) => `${(i / (pts.length - 1) * (W - 4) + 2).toFixed(1)},${(max === min ? H / 2 : 2 + (max - s.max) / (max - min) * (H - 4)).toFixed(1)}`);
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true" style="display:block;margin-left:auto"><polyline points="${xy.join(' ')}" fill="none" stroke="var(--protein)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></polyline></svg>`;
 }
 
 export async function renderExercise() {
@@ -298,11 +319,11 @@ export async function renderExercise() {
   catch (e) { if (missingTables(e)) { app().innerHTML = missingMsg; return; } throw e; }
   const ex = exs.find((x) => x.id === id);
   if (!ex) { location.hash = '#/training'; return; }
-  const mine = sets.filter((s) => s.exercise_id === id && s.weight_kg != null);
+  const mine = sets.filter((s) => s.exercise_id === id);
   const byDay = {};
   for (const s of mine) (byDay[s.workouts?.day || ''] ||= []).push(s);
   const days = Object.keys(byDay).sort();
-  const maxPts = days.map((d) => ({ day: d, v: Math.max(...byDay[d].map((s) => Number(s.weight_kg) || 0)) }));
+  const maxPts = days.map((d) => ({ day: d, v: Math.max(0, ...byDay[d].map((s) => Number(s.weight_kg) || 0)) }));
   const best = mine.reduce((a, s) => Math.max(a, Number(s.weight_kg) || 0), 0);
   const bestRM = mine.reduce((a, s) => Math.max(a, oneRM(Number(s.weight_kg), s.reps)), 0);
   const first = maxPts[0]?.v, lastV = maxPts[maxPts.length - 1]?.v;
@@ -317,7 +338,11 @@ export async function renderExercise() {
       ${first != null && lastV != null && days.length > 1 ? `<p class="small" style="margin:8px 0 0;color:var(--protein);font-weight:600">${lastV - first >= 0 ? '+' : ''}${fmt(lastV - first)} kg seit ${esc(longDate(days[0]))}</p>` : ''}
       <p class="muted tiny" style="margin:6px 0 0">1RM = geschätztes Gewicht für eine einzige Wiederholung (Formel nach Epley).</p></div>
     <div class="card"><h2>Einheiten</h2>
-      ${days.length ? [...days].reverse().map((d) => `<div class="row" style="padding:8px 0;border-top:1px solid var(--soft)"><span class="small">${esc(longDate(d))}</span><span class="small" style="text-align:right">${esc(setsLine(byDay[d]))}</span></div>`).join('') : '<p class="empty">Noch keine Sätze eingetragen.</p>'}
+      <p class="small muted" style="margin-top:0">Falsch eingetragen? Mit × löschst du einen einzelnen Satz.</p>
+      ${days.length ? [...days].reverse().map((d) => `<div style="padding:8px 0;border-top:1px solid var(--soft)">
+        <div class="small" style="font-weight:600;margin-bottom:4px">${esc(longDate(d))}</div>
+        ${byDay[d].map((s, i) => `<div class="row" style="gap:8px;padding:2px 0"><span class="small muted" style="width:52px">Satz ${i + 1}</span><span class="small" style="flex:1">${s.reps ?? '–'} × ${fmt(s.weight_kg)} kg</span><button class="iconbtn" data-delset="${s.id}" aria-label="Satz löschen" style="background:var(--soft)">×</button></div>`).join('')}
+      </div>`).join('') : '<p class="empty">Noch keine Sätze eingetragen.</p>'}
     </div>
     <div class="card stack">
       ${ex.photo ? `<img src="${ex.photo}" alt="Foto ${esc(ex.name)}" style="width:100%;border-radius:14px;display:block">` : '<p class="empty" style="margin:0">Noch kein Foto vom Gerät.</p>'}
@@ -328,7 +353,18 @@ export async function renderExercise() {
       <label>Name<input id="exName" value="${esc(ex.name)}"></label>
       <label>Notiz (z. B. Sitzeinstellung)<input id="exNote" value="${esc(ex.note || '')}"></label>
       <button class="btn full">Speichern</button>
-    </form>`;
+    </form>
+    <button class="btn danger full" id="exDel" style="margin-top:12px">Gerät löschen</button>`;
+  app().querySelectorAll('[data-delset]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('Diesen Satz löschen?')) return;
+      try { await deleteSet(b.dataset.delset); toast('Gelöscht'); renderExercise(); } catch (e) { toast(errMsg(e)); }
+    };
+  });
+  document.getElementById('exDel').onclick = async () => {
+    if (!confirm(`„${ex.name}“ mit allen eingetragenen Sätzen löschen?`)) return;
+    try { await deleteExercise(id); toast('Gelöscht'); location.hash = '#/training'; } catch (e) { toast(errMsg(e)); }
+  };
   const savePhoto = async (photo) => {
     try { await updateExercise(id, { photo }); toast(photo ? 'Foto gespeichert' : 'Foto entfernt'); renderExercise(); }
     catch (e) { toast(photoMissing(e) ? 'Bitte zuerst 06_geraetebilder.sql in Supabase ausführen' : errMsg(e)); }
