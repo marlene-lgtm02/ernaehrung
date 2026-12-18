@@ -12,10 +12,14 @@ export function stopScanner() {
   controls = null;
 }
 
+const unit = (f) => (/wasser|kaffee|tee|milch|drink|espresso/i.test(f.name) ? 'ml' : 'g');
+
 function foodRow(f, i) {
   return `<button class="list-item" data-i="${i}">
     <span class="name" style="display:flex;gap:8px;align-items:center">${dot(f.nickel)}<span><span style="font-weight:600">${esc(f.name)}</span>${f.brand ? `<br><span class="muted small">${esc(f.brand)}</span>` : ''}</span></span>
-    <span class="small muted" style="text-align:right;white-space:nowrap"><span class="num" style="color:var(--ink)">${fmt0(f.kcal)}</span> kcal<br>${/wasser|kaffee|tee|milch|drink|espresso/i.test(f.name) ? 'pro 100 ml' : 'pro 100 g'}</span>
+    ${f.lastGrams
+      ? `<span class="small muted" style="text-align:right;white-space:nowrap"><span class="num" style="color:var(--ink)">${fmt0(f.lastGrams)}</span> ${unit(f)}<br>${fmt0(f.kcal * f.lastGrams / 100)} kcal</span>`
+      : `<span class="small muted" style="text-align:right;white-space:nowrap"><span class="num" style="color:var(--ink)">${fmt0(f.kcal)}</span> kcal<br>pro 100 ${unit(f)}</span>`}
   </button>`;
 }
 
@@ -52,6 +56,7 @@ export async function mountSearch(el, onPick) {
     try { own = await searchOwnFoods(term); } catch (e) { /* weiter mit Datenbank */ }
     // Schon genutzte Lebensmittel zuerst, die häufigsten ganz oben
     own.sort((a, b) => (usage.count.get(b.id) || 0) - (usage.count.get(a.id) || 0));
+    own = own.map((f) => ({ ...f, lastGrams: usage.lastGrams?.get(f.id) }));
     const ownNames = new Set(own.map((f) => f.name + '|' + (f.brand || '')));
     const basics = searchBasics(term).filter((b) => !ownNames.has(b.name + '|' + b.brand));
     const render = (offList, offMsg) => {

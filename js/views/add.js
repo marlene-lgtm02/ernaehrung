@@ -1,6 +1,6 @@
 // Eintrag hinzufügen: Suche, Barcode, Rezept, Schätzung, neues Lebensmittel
 import { app, esc, fmt, fmt0, toast, errMsg, params, isoDay, mealLabel, parseNum, NICKEL, MEALS } from '../ui.js';
-import { addEntry, ensureFood, updateFood, recipes, recipeFull } from '../store.js';
+import { addEntry, ensureFood, updateFood, recipes, recipeFull, foodUsage } from '../store.js';
 import { scale, recipePer100 } from '../calc.js';
 import { mountSearch, mountBarcode, mountNewFood, stopScanner, per100Line } from './foodpicker.js';
 
@@ -45,8 +45,11 @@ function show(tab, preset) {
 }
 
 // Menge wählen und eintragen
-function pickFood(food) {
+async function pickFood(food) {
   stopScanner();
+  if (food.id && !food.lastGrams) {
+    try { const u = await foodUsage(); food = { ...food, lastGrams: u.lastGrams?.get(food.id) }; } catch (e) { /* ohne Vorschlag */ }
+  }
   const pane = document.getElementById('pane');
   pane.innerHTML = `
     <div class="stack">

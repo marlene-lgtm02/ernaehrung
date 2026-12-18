@@ -47,6 +47,10 @@ export async function addEntry(entry) {
   clearUsage();
   return q(db.from('entries').insert(entry).select().single());
 }
+export async function updateEntry(id, values) {
+  clearUsage();
+  return q(db.from('entries').update(values).eq('id', id));
+}
 export async function deleteEntry(id) {
   return q(db.from('entries').delete().eq('id', id));
 }
@@ -89,17 +93,22 @@ export async function updateFood(id, values) {
 let usageCache = null;
 export async function foodUsage() {
   if (usageCache) return usageCache;
-  const rows = await q(db.from('entries').select('food_id, created_at, foods(*)').not('food_id', 'is', null).order('created_at', { ascending: false }).limit(1000));
+  const rows = await q(db.from('entries').select('food_id, grams, created_at, foods(*)').not('food_id', 'is', null).order('created_at', { ascending: false }).limit(1000));
   const count = new Map();
+  const lastGrams = new Map();
   const byId = new Map();
   const recent = [];
   for (const r of rows) {
     if (!r.foods) continue;
     count.set(r.food_id, (count.get(r.food_id) || 0) + 1);
-    if (!byId.has(r.food_id)) { byId.set(r.food_id, r.foods); recent.push(r.foods); }
+    if (!byId.has(r.food_id)) {
+      if (r.grams) lastGrams.set(r.food_id, Number(r.grams));
+      const f = { ...r.foods, lastGrams: lastGrams.get(r.food_id) };
+      byId.set(r.food_id, f); recent.push(f);
+    }
   }
   const frequent = [...byId.values()].filter((f) => count.get(f.id) >= 2).sort((a, b) => count.get(b.id) - count.get(a.id));
-  usageCache = { count, recent: recent.slice(0, 15), frequent: frequent.slice(0, 15) };
+  usageCache = { count, lastGrams, recent: recent.slice(0, 15), frequent: frequent.slice(0, 15) };
   return usageCache;
 }
 export function clearUsage() { usageCache = null; }
