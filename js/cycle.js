@@ -55,27 +55,30 @@ export const PHASES = {
   menstruation: {
     name: 'Menstruation',
     food: 'Eisenreiche Lebensmittel und ausreichend trinken. Etwas weniger Hunger ist häufig.',
-    sport: 'Locker bewegen, Intensität nach Gefühl.'
+    sport: 'Locker bewegen, Intensität nach Gefühl.',
+    normal: 'Müdigkeit, Unterleibsziehen, Kopfschmerzen und weniger Energie, vor allem an den ersten Tagen.',
+    watch: 'Ab etwa Tag 3 bis 4 steigt die Energie meist wieder.'
   },
   follikel: {
     name: 'Follikelphase',
     food: 'Oft gute Energie und weniger Heißhunger, ein guter Zeitraum für das Defizit.',
-    sport: 'Gute Phase für intensives Training und neue Höchstgewichte.'
+    sport: 'Gute Phase für intensives Training und neue Höchstgewichte.',
+    normal: 'Energie und Stimmung steigen, weniger Heißhunger, die Haut ist eher ruhig. Der Schleim ist trocken oder klebrig.',
+    watch: 'Wird der Schleim cremig und feucht, naht der Eisprung. Bei unregelmäßigem Zyklus kann diese Phase unterschiedlich lang sein.'
   },
   ovulation: {
     name: 'Rund um den Eisprung',
     food: 'Normal essen, auf Eiweiß achten.',
-    sport: 'Leistungsfähigkeit meist hoch, beim Aufwärmen sorgfältig sein.'
+    sport: 'Leistungsfähigkeit meist hoch, beim Aufwärmen sorgfältig sein.',
+    normal: 'Klarer, spinnbarer Schleim, viel Energie, mehr Lust, manchmal ein einseitiges Ziehen im Unterbauch.',
+    watch: 'Der letzte Tag mit spinnbarem Schleim ist der Höhepunkt. Etwa drei Tage danach beginnt die Lutealphase.'
   },
   luteal: {
     name: 'Lutealphase',
     food: 'Mehr Hunger ist häufig. Eiweiß und Ballaststoffe früh am Tag einplanen.',
-    sport: 'Moderates Training, mehr Erholung einplanen.'
-  },
-  unsicher: {
-    name: 'Phase unsicher',
-    food: 'Nach Hunger essen und Eiweiß im Blick behalten.',
-    sport: 'Nach Gefühl trainieren.'
+    sport: 'Moderates Training, mehr Erholung einplanen.',
+    normal: 'Der Schleim wird wieder trocken oder klebrig, der Hunger steigt. Gegen Ende sind Brustspannen, Blähbauch, Gereiztheit, Stimmungstief, unreine Haut und Müdigkeit häufig.',
+    watch: 'Diese Signale kündigen meist die nächste Periode an. Die Lutealphase dauert ziemlich gleichbleibend etwa 12 bis 14 Tage.'
   }
 };
 
@@ -115,17 +118,16 @@ export function phaseFor(day, periodDays, logs = []) {
     key = 'luteal'; basis = 'Körpersignale der letzten Tage (vermutet)';
   } else if (ovuSign && cycleDay > 8) {
     key = 'ovulation'; basis = 'Körpersignale (vermutet)';
-  } else if (regular) {
-    const ovu = len - 14;
-    key = cycleDay < ovu - 1 ? 'follikel' : cycleDay <= ovu + 1 ? 'ovulation' : 'luteal';
-    basis = 'durchschnittliche Zykluslänge (geschätzt)';
-    nextIn = len - cycleDay + 1;
-  } else if (cycleDay <= 10 && recent(3).some((l) => l.mucus === 'trocken' || l.mucus === 'klebrig')) {
+  } else if (!regular && recent(3).some((l) => l.mucus === 'trocken' || l.mucus === 'klebrig') && !(lutealSignDays.length >= 2)) {
     key = 'follikel'; basis = 'Zervixschleim (noch trocken)';
   } else {
-    key = 'unsicher'; basis = 'noch zu wenig Signale';
+    // Schätzung über die Zykluslänge; bei unregelmäßigem Zyklus nur grob
+    const ovu = len - 14;
+    key = cycleDay < ovu - 1 ? 'follikel' : cycleDay <= ovu + 1 ? 'ovulation' : 'luteal';
+    basis = regular ? 'durchschnittliche Zykluslänge (geschätzt)' : 'Zykluslänge, grob geschätzt. Signale machen es genauer';
+    nextIn = regular ? len - cycleDay + 1 : null;
   }
-  return { key, ...PHASES[key], cycleDay, length: regular ? len : null, regular, basis, nextIn, late: regular && cycleDay > len };
+  return { key, ...PHASES[key], cycleDay, length: len, regular, estimated: /geschätzt|vermutet/.test(basis), basis, nextIn, late: cycleDay > len };
 }
 
 function isoAdd(iso, n) {

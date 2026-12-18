@@ -67,8 +67,12 @@ export async function renderTracker() {
     <div class="card stack">
       <h2 style="margin:0">Zyklus</h2>
       ${phase ? `<div class="num" style="font-size:24px">${esc(phase.name)}</div>
-        <div class="small muted">Zyklustag ${phase.cycleDay}${phase.length ? ` von etwa ${phase.length}` : ''}${phase.late ? ' · Periode überfällig' : phase.nextIn > 0 ? ` · nächste Periode in etwa ${phase.nextIn} Tagen` : ''}</div>
-        <div class="tiny muted">Bestimmt nach: ${esc(phase.basis)}</div>`
+        <div class="small muted">Zyklustag ${phase.cycleDay} von etwa ${phase.length}${phase.late ? ' · Periode später als im Schnitt' : phase.nextIn > 0 ? ` · nächste Periode in etwa ${phase.nextIn} Tagen` : ''}</div>
+        <div class="tiny muted">Bestimmt nach: ${esc(phase.basis)}</div>
+        <div style="background:var(--soft);border-radius:14px;padding:12px" class="stack">
+          <div class="small" style="line-height:1.45"><b>Normal in dieser Phase:</b> ${esc(phase.normal)}</div>
+          <div class="small" style="line-height:1.45"><b>Achte auf:</b> ${esc(phase.watch)}</div>
+        </div>`
         : '<p class="small muted" style="margin:0">Trag den ersten Tag deiner Periode ein, dann bestimmt die App die Phase.</p>'}
       <button class="btn ${isPeriod ? '' : 'ghost'} full" id="period" aria-pressed="${isPeriod}">${isPeriod ? 'Periode an diesem Tag (antippen zum Entfernen)' : 'Periode an diesem Tag eintragen'}</button>
       <p class="tiny muted" style="margin:0">Periodentage kommen automatisch aus Apple Health.</p>
