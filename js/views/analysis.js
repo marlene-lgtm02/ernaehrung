@@ -5,6 +5,19 @@ import { phaseFor, PHASES } from '../cycle.js';
 
 // Hülsenfrüchte und Soja: verträgt er nicht bzw. nickelreich, nie vorschlagen
 const NO_SUGGEST = /bohne|linse|erbse|kichererbs|soja|tofu|lupine|erdnuss|hummus|edamame/i;
+// Ballaststoffe pro 100 g (gerundete Richtwerte), ohne Hülsenfrüchte, Nüsse, Saaten und Hafer
+const FIBER_IDEAS = [
+  ['Flohsamenschalen', 80, '1 TL ≈ 4 g'],
+  ['Pastinaken', 4.9, ''],
+  ['Fenchel', 3.1, ''],
+  ['Birne mit Schale', 3.1, 'Birke'],
+  ['Karotten', 2.8, 'Birke, roh'],
+  ['Kürbis (Hokkaido)', 2.5, ''],
+  ['Apfel mit Schale', 2.4, 'Birke, roh'],
+  ['Rotkohl und Weißkohl', 2.5, ''],
+  ['Kartoffeln mit Schale', 2.2, ''],
+  ['Blumenkohl', 2.0, '']
+];
 const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 const num = (v) => Number(v) || 0;
 
@@ -93,6 +106,9 @@ export async function renderAnalysis() {
     `${topFiber.length ? `Deine wichtigsten Quellen: ${topFiber.map(([nm, v]) => `<b>${esc(nm)}</b> (${fmt0(v / n)} g am Tag)`).join(', ')}. ` : ''}`
     + (fAvg < g.fiber * 0.9 ? (fibFoods.length ? `Von deinen nickelarmen Lebensmitteln ohne Hülsenfrüchte haben viele Ballaststoffe: ${fibFoods.map((x) => `<b>${esc(x.name)}</b> (${fmt(x.fiber_g)} g/100 g)`).join(', ')}.` : 'Ohne Hülsenfrüchte helfen Gemüse, Obst mit Schale, Kartoffeln mit Schale und Flohsamenschalen. Prüfe sie mit deiner Nickelliste.') : ''),
     fAvg >= g.fiber * 0.9 ? 'good' : 'warn');
+  fib += `<div style="padding:10px 0;border-top:1px solid var(--soft)"><div style="font-weight:600">Ideen ohne Hülsenfrüchte, meist nickelarm</div>
+    ${FIBER_IDEAS.map(([nm, v, note]) => `<div class="row small" style="padding:4px 0"><span>${esc(nm)}${note ? ` <span class="tiny muted">${esc(note)}</span>` : ''}</span><span class="num" style="white-space:nowrap">${fmt(v)} g</span></div>`).join('')}
+    <p class="tiny muted" style="margin:6px 0 0">Ballaststoffe pro 100 g, Richtwerte. Prüfe neue Lebensmittel trotzdem mit deiner Nickelliste. In der Birkenpollenzeit Äpfel, Birnen und Karotten lieber gegart essen.</p></div>`;
   out.push(card('Ballaststoffe', fib));
 
   // Nickel und Haut

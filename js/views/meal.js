@@ -32,7 +32,7 @@ function tips(mealId, s, t, day, g, list) {
     out.push(['Kohlenhydrate kombinieren', 'Hier sind viele Kohlenhydrate und wenig Eiweiß. Mit einer Eiweißquelle dazu steigt der Blutzucker langsamer und der Heißhunger kommt später.']);
   }
   if (s.fiber_g < t.fiber * 0.6 && !isSnack) {
-    out.push(['Ballaststoffe', `Erst ${fmt0(s.fiber_g)} g. Ohne Hülsenfrüchte helfen Gemüse wie Karotten, Zucchini oder Brokkoli, Beeren, Kartoffeln mit Schale oder ein Teelöffel Flohsamenschalen.`]);
+    out.push(['Ballaststoffe', `Erst ${fmt0(s.fiber_g)} g. Ohne Hülsenfrüchte helfen zum Beispiel Pastinaken, Fenchel, Karotten, Kürbis, Birne mit Schale, Kartoffeln mit Schale oder ein Teelöffel Flohsamenschalen.`]);
   }
   if (s.kcal > g.kcal * 0.45) {
     out.push(['Große Mahlzeit', `Diese Mahlzeit hat fast die Hälfte deines Tagesziels. Das ist in Ordnung, wenn es so geplant ist. Sonst bleibt für den Rest des Tages wenig übrig.`]);
