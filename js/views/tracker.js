@@ -1,7 +1,7 @@
 // Tracker: Energie, Wasser, Haut, Zyklus, Verdauung
 import { app, esc, toast, errMsg, params, isoDay, addDays, dayLabel, longDate } from '../ui.js';
-import { dailyLog, saveDailyLog, skinEntries, addSkinEntry, deleteSkinEntry, periodDays, setPeriodDay } from '../store.js';
-import { phaseFor } from '../cycle.js';
+import { dailyLog, saveDailyLog, skinEntries, addSkinEntry, deleteSkinEntry, periodDays, setPeriodDay, cycleSignals } from '../store.js';
+import { phaseFor, MUCUS, SIGNS } from '../cycle.js';
 
 const WATER = [['<1.5', 'unter 1,5 l'], ['1.5-2', '1,5–2 l'], ['2-2.5', '2–2,5 l'], ['2.5-3', '2,5–3 l'], ['>3', 'über 3 l']];
 const PARTS = ['Hände', 'Arme', 'Beine', 'Gesicht', 'Hals', 'Rumpf', 'Kopfhaut'];
@@ -14,9 +14,9 @@ let skinDraft = { strength: null, parts: [], slot: null };
 
 export async function renderTracker() {
   const day = params().day || isoDay();
-  let log, skin, periods;
+  let log, skin, periods, signals;
   try {
-    [log, skin, periods] = await Promise.all([dailyLog(day), skinEntries(day), periodDays()]);
+    [log, skin, periods, signals] = await Promise.all([dailyLog(day), skinEntries(day), periodDays(), cycleSignals(addDays(day, -70))]);
   } catch (e) {
     if (/daily_logs|skin_entries|period_days|schema cache|does not exist/i.test(e.message || '')) {
       app().innerHTML = `<div class="head"><h1>Tracker</h1></div><div class="card"><p>Für die Tracker fehlen noch die Tabellen in der Datenbank. Bitte die Datei <b>02_tracker.sql</b> einmal im Supabase SQL Editor ausführen.</p></div>`;
@@ -25,7 +25,7 @@ export async function renderTracker() {
     throw e;
   }
   log = log || {};
-  const phase = phaseFor(day, periods);
+  const phase = phaseFor(day, periods, signals);
   const isPeriod = periods.includes(day);
 
   const chips = (list, cur, attr, label = (x) => x) => list.map((x) => `<button class="tab ${cur === x || (Array.isArray(cur) && cur.includes(x)) ? 'on' : ''}" ${attr}="${esc(x)}" aria-pressed="${cur === x || (Array.isArray(cur) && cur.includes(x))}">${esc(label(x))}</button>`).join('');
@@ -67,10 +67,16 @@ export async function renderTracker() {
     <div class="card stack">
       <h2 style="margin:0">Zyklus</h2>
       ${phase ? `<div class="num" style="font-size:24px">${esc(phase.name)}</div>
-        <div class="small muted">Tag ${phase.cycleDay} von etwa ${phase.length}${phase.late ? ' · Periode überfällig' : phase.nextIn > 0 ? ` · nächste Periode in etwa ${phase.nextIn} Tagen` : ''}</div>`
-        : '<p class="small muted" style="margin:0">Trag den ersten Tag deiner Periode ein, dann berechnet die App die Phase.</p>'}
-      <p class="tiny muted" style="margin:0">Wird automatisch aus Apple Health übernommen. Von Hand eingetragene Tage der letzten 14 Tage überschreibt Health beim nächsten Abgleich.</p>
+        <div class="small muted">Zyklustag ${phase.cycleDay}${phase.length ? ` von etwa ${phase.length}` : ''}${phase.late ? ' · Periode überfällig' : phase.nextIn > 0 ? ` · nächste Periode in etwa ${phase.nextIn} Tagen` : ''}</div>
+        <div class="tiny muted">Bestimmt nach: ${esc(phase.basis)}</div>`
+        : '<p class="small muted" style="margin:0">Trag den ersten Tag deiner Periode ein, dann bestimmt die App die Phase.</p>'}
       <button class="btn ${isPeriod ? '' : 'ghost'} full" id="period" aria-pressed="${isPeriod}">${isPeriod ? 'Periode an diesem Tag (antippen zum Entfernen)' : 'Periode an diesem Tag eintragen'}</button>
+      <p class="tiny muted" style="margin:0">Periodentage kommen automatisch aus Apple Health.</p>
+      <div style="font-weight:600;font-size:14px;margin-top:4px">Zervixschleim <span class="muted" style="font-weight:400">(optional)</span></div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">${MUCUS.map(([v, l, d]) => `<button class="tab ${log.mucus === v ? 'on' : ''}" data-mucus="${v}" aria-pressed="${log.mucus === v}" style="height:auto;min-height:56px;padding:8px 12px;border-radius:14px;white-space:normal;text-align:left;line-height:1.25"><b>${l}</b><br><span style="font-size:12px;opacity:.75">${d}</span></button>`).join('')}</div>
+      <div style="font-weight:600;font-size:14px;margin-top:4px">Körpersignale heute</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">${chips(SIGNS, log.cycle_signs || [], 'data-sign')}</div>
+      <p class="tiny muted" style="margin:0">Je mehr Tage du einträgst, desto besser erkennt die App deine Phase, auch bei unregelmäßigem Zyklus.</p>
     </div>
 
     <details class="card" ${log.digestion ? 'open' : ''}>
@@ -83,8 +89,17 @@ export async function renderTracker() {
     </details>`;
 
   const save = async (values) => {
-    try { await saveDailyLog(day, values); renderTracker(); } catch (e) { toast(errMsg(e)); }
+    try { await saveDailyLog(day, values); renderTracker(); }
+    catch (e) { toast(/mucus|cycle_signs/.test(e?.message || '') ? 'Bitte zuerst 08_zyklus_signale.sql in Supabase ausführen' : errMsg(e)); }
   };
+  app().querySelectorAll('[data-mucus]').forEach((b) => { b.onclick = () => save({ mucus: b.dataset.mucus === log.mucus ? null : b.dataset.mucus }); });
+  app().querySelectorAll('[data-sign]').forEach((b) => {
+    b.onclick = () => {
+      const cur = log.cycle_signs || [];
+      const v = b.dataset.sign;
+      save({ cycle_signs: cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v] });
+    };
+  });
   app().querySelectorAll('[data-energy]').forEach((b) => { b.onclick = () => save({ energy: Number(b.dataset.energy) === log.energy ? null : Number(b.dataset.energy) }); });
   app().querySelectorAll('[data-water]').forEach((b) => { b.onclick = () => save({ water: b.dataset.water === log.water ? null : b.dataset.water }); });
   app().querySelectorAll('[data-dig]').forEach((b) => { b.onclick = () => save({ digestion: Number(b.dataset.dig) === log.digestion ? null : Number(b.dataset.dig) }); });

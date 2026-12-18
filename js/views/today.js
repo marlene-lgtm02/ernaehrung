@@ -1,12 +1,12 @@
 import { app, esc, fmt, fmt0, ring, toast, errMsg, params, isoDay, addDays, dayLabel, longDate, MEALS, dot, parseNum } from '../ui.js';
-import { currentGoals, entriesForDay, activityForDay, deleteEntry, saveWeight, periodDays } from '../store.js';
+import { currentGoals, entriesForDay, activityForDay, deleteEntry, saveWeight, periodDays, cycleSignals } from '../store.js';
 import { phaseFor } from '../cycle.js';
 import { sumEntries } from '../calc.js';
 
 export async function renderToday() {
   const day = params().day || isoDay();
-  const [{ goals: g, weight }, entries, act, periods] = await Promise.all([currentGoals(), entriesForDay(day), activityForDay(day), periodDays().catch(() => [])]);
-  const phase = phaseFor(day, periods);
+  const [{ goals: g, weight }, entries, act, periods, signals] = await Promise.all([currentGoals(), entriesForDay(day), activityForDay(day), periodDays().catch(() => []), cycleSignals(addDays(day, -70))]);
+  const phase = phaseFor(day, periods, signals);
   if (!g) { location.hash = '#/profil?neu=1'; return; }
 
   const s = sumEntries(entries);
@@ -67,9 +67,10 @@ export async function renderToday() {
     </div>
 
     ${phase ? `<a class="card" href="#/tracker?day=${day}" style="display:block;text-decoration:none">
-      <div class="row"><h2 style="margin:0">Zyklus</h2><span class="small muted">Tag ${phase.cycleDay} von etwa ${phase.length}</span></div>
-      <div class="num" style="font-size:24px;margin:8px 0">${esc(phase.name)}</div>
-      <div class="bar" style="margin-bottom:10px"><div style="width:${Math.min(100, phase.cycleDay / phase.length * 100)}%;background:var(--fiber)"></div></div>
+      <div class="row"><h2 style="margin:0">Zyklus</h2><span class="small muted">Zyklustag ${phase.cycleDay}${phase.length ? ` von etwa ${phase.length}` : ''}</span></div>
+      <div class="num" style="font-size:24px;margin:8px 0 2px">${esc(phase.name)}</div>
+      <div class="tiny muted" style="margin-bottom:10px">nach ${esc(phase.basis)}</div>
+      ${phase.length ? `<div class="bar" style="margin-bottom:10px"><div style="width:${Math.min(100, phase.cycleDay / phase.length * 100)}%;background:var(--fiber)"></div></div>` : ''}
       <div class="small" style="line-height:1.45"><b>Ernährung:</b> ${esc(phase.food)}</div>
       <div class="small" style="line-height:1.45;margin-top:6px"><b>Sport:</b> ${esc(phase.sport)}</div>
     </a>` : ''}

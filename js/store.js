@@ -136,6 +136,11 @@ export async function saveDailyLog(day, values) {
   const user_id = await userId();
   return q(db.from('daily_logs').upsert({ user_id, day, ...values, updated_at: new Date().toISOString() }, { onConflict: 'user_id,day' }));
 }
+// Zyklussignale der letzten Wochen (leer, falls 08_zyklus_signale.sql noch fehlt)
+export async function cycleSignals(fromDay) {
+  try { return await q(db.from('daily_logs').select('day, mucus, cycle_signs').gte('day', fromDay).order('day')); }
+  catch { return []; }
+}
 export async function skinEntries(day) {
   return q(db.from('skin_entries').select('*').eq('day', day).order('created_at'));
 }

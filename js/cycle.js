@@ -1,9 +1,23 @@
-// Zyklus aus eingetragenen Periodentagen berechnen
-// Annahme: Periodenstart = erster Tag einer Folge von Periodentagen (Lücke von mehr als 2 Tagen = neuer Zyklus).
+// Zyklus aus Periodentagen und Körpersignalen bestimmen.
+// Periodenstart = erster Tag einer Folge von Periodentagen (Lücke von mehr als 2 Tagen = neuer Zyklus).
+// Bei unregelmäßigem Zyklus zählen vor allem Zervixschleim und Körpersignale, nicht die Tageszahl.
 
 const DAY = 86400000;
 const toDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
 const diff = (a, b) => Math.round((toDate(a) - toDate(b)) / DAY);
+
+export const MUCUS = [
+  ['trocken', 'trocken', 'nichts zu sehen oder fühlen'],
+  ['klebrig', 'klebrig', 'wenig, dicklich, bröckelig'],
+  ['cremig', 'cremig', 'weißlich, feucht, wie Lotion'],
+  ['spinnbar', 'spinnbar', 'klar, dehnbar wie rohes Eiweiß']
+];
+// Signale, die typischerweise in der zweiten Zyklushälfte auftreten
+export const LUTEAL_SIGNS = ['Heißhunger', 'Gereizt', 'Stimmungstief', 'Stimmungsschwankungen', 'Brustspannen', 'Blähbauch', 'Unreine Haut', 'Müde'];
+// Signale rund um den Eisprung
+export const OVU_SIGNS = ['Ziehen einseitig', 'Viel Energie', 'Mehr Lust'];
+export const OTHER_SIGNS = ['Unterleibsziehen', 'Kopfschmerzen'];
+export const SIGNS = [...LUTEAL_SIGNS, ...OVU_SIGNS, ...OTHER_SIGNS];
 
 export function cycleStarts(periodDays) {
   const days = [...new Set(periodDays)].sort();
@@ -16,15 +30,25 @@ export function cycleStarts(periodDays) {
   return starts;
 }
 
-// Durchschnittliche Zykluslänge der letzten 6 Zyklen (sonst 28)
-export function avgLength(starts) {
+function lengths(starts) {
   const lens = [];
   for (let i = 1; i < starts.length; i++) {
     const l = diff(starts[i], starts[i - 1]);
-    if (l >= 18 && l <= 45) lens.push(l);
+    if (l >= 15 && l <= 90) lens.push(l);
   }
-  const last = lens.slice(-6);
+  return lens.slice(-6);
+}
+
+// Durchschnittliche Zykluslänge der letzten 6 Zyklen (sonst 28)
+export function avgLength(starts) {
+  const last = lengths(starts);
   return last.length ? Math.round(last.reduce((a, b) => a + b, 0) / last.length) : 28;
+}
+
+// Regelmäßig = mindestens 3 bekannte Zyklen, die höchstens 7 Tage auseinanderliegen
+export function isRegular(starts) {
+  const l = lengths(starts);
+  return l.length >= 3 && Math.max(...l) - Math.min(...l) <= 7;
 }
 
 export const PHASES = {
@@ -39,7 +63,7 @@ export const PHASES = {
     sport: 'Gute Phase für intensives Training und neue Höchstgewichte.'
   },
   ovulation: {
-    name: 'Eisprung',
+    name: 'Rund um den Eisprung',
     food: 'Normal essen, auf Eiweiß achten.',
     sport: 'Leistungsfähigkeit meist hoch, beim Aufwärmen sorgfältig sein.'
   },
@@ -47,23 +71,65 @@ export const PHASES = {
     name: 'Lutealphase',
     food: 'Mehr Hunger ist häufig. Eiweiß und Ballaststoffe früh am Tag einplanen.',
     sport: 'Moderates Training, mehr Erholung einplanen.'
+  },
+  unsicher: {
+    name: 'Phase unsicher',
+    food: 'Nach Hunger essen und Eiweiß im Blick behalten.',
+    sport: 'Nach Gefühl trainieren.'
   }
 };
 
-// Phase für einen Tag. Rückgabe null, wenn noch keine Periode eingetragen ist.
-export function phaseFor(day, periodDays) {
-  const starts = cycleStarts(periodDays).filter((s) => s <= day);
+// Phase für einen Tag. logs: [{ day, mucus, cycle_signs }]. Rückgabe null ohne eingetragene Periode.
+export function phaseFor(day, periodDays, logs = []) {
+  const allStarts = cycleStarts(periodDays);
+  const starts = allStarts.filter((s) => s <= day);
   if (!starts.length) return null;
   const start = starts[starts.length - 1];
-  const len = avgLength(cycleStarts(periodDays));
+  const regular = isRegular(allStarts);
+  const len = avgLength(allStarts);
   const cycleDay = diff(day, start) + 1;
-  const ovu = len - 14;
-  const isPeriod = periodDays.includes(day);
-  let key;
-  if (isPeriod || cycleDay <= 5) key = 'menstruation';
-  else if (cycleDay < ovu - 1) key = 'follikel';
-  else if (cycleDay <= ovu + 1) key = 'ovulation';
-  else key = 'luteal';
-  const nextIn = len - cycleDay + 1;
-  return { key, ...PHASES[key], cycleDay, length: len, nextIn, late: cycleDay > len };
+  const inCycle = logs.filter((l) => l.day >= start && l.day <= day);
+
+  // Periodenblock: zusammenhängende Periodentage ab Start
+  let periodEnd = start;
+  while (periodDays.includes(isoAdd(periodEnd, 1)) || periodDays.includes(isoAdd(periodEnd, 2))) {
+    periodEnd = periodDays.includes(isoAdd(periodEnd, 1)) ? isoAdd(periodEnd, 1) : isoAdd(periodEnd, 2);
+  }
+
+  let key, basis, nextIn = null;
+  const peak = [...inCycle].reverse().find((l) => l.mucus === 'spinnbar' && l.day > periodEnd)?.day;
+  const recent = (n) => inCycle.filter((l) => diff(day, l.day) < n && l.day > periodEnd);
+  const fertileNow = recent(2).some((l) => l.mucus === 'cremig' || l.mucus === 'spinnbar');
+  const lutealSignDays = recent(5).filter((l) => (l.cycle_signs || []).some((s) => LUTEAL_SIGNS.includes(s)));
+  const lutealSignCount = recent(5).reduce((a, l) => a + (l.cycle_signs || []).filter((s) => LUTEAL_SIGNS.includes(s)).length, 0);
+  const ovuSign = recent(2).some((l) => (l.cycle_signs || []).some((s) => OVU_SIGNS.includes(s)));
+
+  if (day <= periodEnd || (periodDays.includes(day))) {
+    key = 'menstruation'; basis = 'eingetragene Periode';
+  } else if (peak && diff(day, peak) >= 4) {
+    key = 'luteal'; basis = 'Zervixschleim (Höhepunkt am ' + short(peak) + ')';
+    nextIn = Math.max(0, diff(isoAdd(peak, 14), day));
+  } else if (peak || fertileNow) {
+    key = 'ovulation'; basis = 'Zervixschleim';
+  } else if (lutealSignDays.length >= 2 && lutealSignCount >= 3 && cycleDay > 10) {
+    key = 'luteal'; basis = 'Körpersignale der letzten Tage (vermutet)';
+  } else if (ovuSign && cycleDay > 8) {
+    key = 'ovulation'; basis = 'Körpersignale (vermutet)';
+  } else if (regular) {
+    const ovu = len - 14;
+    key = cycleDay < ovu - 1 ? 'follikel' : cycleDay <= ovu + 1 ? 'ovulation' : 'luteal';
+    basis = 'durchschnittliche Zykluslänge (geschätzt)';
+    nextIn = len - cycleDay + 1;
+  } else if (cycleDay <= 10 && recent(3).some((l) => l.mucus === 'trocken' || l.mucus === 'klebrig')) {
+    key = 'follikel'; basis = 'Zervixschleim (noch trocken)';
+  } else {
+    key = 'unsicher'; basis = 'noch zu wenig Signale';
+  }
+  return { key, ...PHASES[key], cycleDay, length: regular ? len : null, regular, basis, nextIn, late: regular && cycleDay > len };
 }
+
+function isoAdd(iso, n) {
+  const d = toDate(iso); d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+const short = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
